@@ -1,0 +1,2439 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="نبض الطوارئ" />
+  <title>نبض الطوارئ | ER-Flow Command</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M8 34h12l6-16 8 30 6-14h16' fill='none' stroke='%23ef4444' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --red-border: #fecaca;
+      --yellow: #d97706;
+      --yellow-bg: #fffbeb;
+      --yellow-border: #fde68a;
+      --green: #059669;
+      --green-bg: #ecfdf5;
+      --green-border: #a7f3d0;
+      --gray: #475569;
+      --gray-bg: #f8fafc;
+      --gray-border: #cbd5e1;
+      --radius: 14px;
+    }
+
+    body.dark {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --border: #263449;
+      --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      --red: #f87171;
+      --red-bg: rgba(220, 38, 38, 0.14);
+      --red-border: rgba(248, 113, 113, 0.35);
+      --yellow: #fbbf24;
+      --yellow-bg: rgba(217, 119, 6, 0.14);
+      --yellow-border: rgba(251, 191, 36, 0.35);
+      --green: #34d399;
+      --green-bg: rgba(5, 150, 105, 0.14);
+      --green-border: rgba(52, 211, 153, 0.35);
+      --gray: #94a3b8;
+      --gray-bg: rgba(148, 163, 184, 0.12);
+      --gray-border: rgba(148, 163, 184, 0.3);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      padding-bottom: 84px;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: var(--shadow);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      display: grid;
+      place-items: center;
+      color: #ef4444;
+      font-weight: 900;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .brand h1 { font-size: 16px; font-weight: 800; line-height: 1.2; }
+    .brand small { font-size: 11px; color: var(--text-muted); display: block; }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 7px 11px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { filter: brightness(0.96); }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn-danger {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+    }
+    .btn-success {
+      background: var(--green);
+      border-color: var(--green);
+      color: #fff;
+    }
+    .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+
+    .sync-badge {
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sync-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+    .sync-badge.connected { border-color: var(--green-border); background: var(--green-bg); color: var(--green); }
+    .sync-badge.connected .sync-dot { background: var(--green); }
+    .sync-badge.syncing { border-color: var(--yellow-border); background: var(--yellow-bg); color: var(--yellow); }
+    .sync-badge.syncing .sync-dot { background: var(--yellow); animation: pulse 1s infinite; }
+    .sync-badge.error { border-color: var(--red-border); background: var(--red-bg); color: var(--red); }
+    .sync-badge.error .sync-dot { background: var(--red); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    /* Container */
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    /* Privacy Notice */
+    .privacy-bar {
+      background: var(--yellow-bg);
+      border: 1px solid var(--yellow-border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* Next Best Action Banner */
+    .nba-banner {
+      background: linear-gradient(135deg, #1e293b, #0f172a);
+      color: #f8fafc;
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      box-shadow: var(--shadow);
+      border-right: 5px solid #ef4444;
+    }
+    .nba-banner.calm { border-right-color: #10b981; }
+    .nba-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #fca5a5;
+      font-weight: 800;
+      margin-bottom: 2px;
+    }
+    .nba-banner.calm .nba-label { color: #6ee7b7; }
+    .nba-title { font-size: 15px; font-weight: 800; }
+    .nba-sub { font-size: 12.5px; color: #cbd5e1; margin-top: 2px; }
+
+    /* Stats & Filter Row */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 680px) {
+      .stats-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    .stat-pill {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 10px;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s;
+    }
+    .stat-pill.active { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,0.18); }
+    .stat-pill .num { font-size: 20px; font-weight: 900; line-height: 1.1; }
+    .stat-pill .lbl { font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+    .stat-pill.s-red .num { color: var(--red); }
+    .stat-pill.s-yellow .num { color: var(--yellow); }
+    .stat-pill.s-green .num { color: var(--green); }
+    .stat-pill.s-gray .num { color: var(--gray); }
+
+    /* Search & Toolbar */
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .search-input {
+      flex: 1;
+      min-width: 200px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13.5px;
+    }
+
+    /* Patient Cards Grid */
+    .patients-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow);
+      border-right: 6px solid var(--gray);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+      transition: transform 0.12s ease;
+    }
+    .card.t-red { border-right-color: var(--red); }
+    .card.t-yellow { border-right-color: var(--yellow); }
+    .card.t-green { border-right-color: var(--green); }
+    .card.t-gray { border-right-color: var(--gray); }
+
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .bed-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 900;
+      font-size: 16px;
+    }
+    .meta-line { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+    .complaint-tag {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    /* Quick Status Dots */
+    .status-switcher {
+      display: flex;
+      gap: 5px;
+      background: var(--surface-2);
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .st-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      opacity: 0.35;
+      transition: all 0.15s;
+    }
+    .st-dot:hover { opacity: 0.75; }
+    .st-dot.active { opacity: 1; transform: scale(1.12); border-color: var(--text); }
+    .st-dot.c-red { background: #dc2626; }
+    .st-dot.c-yellow { background: #f59e0b; }
+    .st-dot.c-green { background: #10b981; }
+    .st-dot.c-gray { background: #64748b; }
+
+    /* Vitals Strip */
+    .vitals-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .v-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .v-box.abn {
+      background: var(--red-bg);
+      border-color: var(--red-border);
+      color: var(--red);
+    }
+    .v-box.warn {
+      background: var(--yellow-bg);
+      border-color: var(--yellow-border);
+      color: var(--yellow);
+    }
+    .v-lbl { font-size: 10.5px; color: var(--text-muted); font-weight: 700; }
+    .v-val { font-size: 13.5px; font-weight: 800; direction: ltr; display: inline-block; }
+
+    /* Score & Alert Chips */
+    .chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .chip {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .chip.red { background: var(--red-bg); border-color: var(--red-border); color: var(--red); }
+    .chip.yellow { background: var(--yellow-bg); border-color: var(--yellow-border); color: var(--yellow); }
+    .chip.green { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+
+    .suggestion-box {
+      font-size: 12px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .suggestion-box.upgrade { background: var(--red-bg); border: 1px solid var(--red-border); color: var(--red); }
+    .suggestion-box.downgrade { background: var(--green-bg); border: 1px solid var(--green-border); color: var(--green); }
+
+    /* Tasks Preview */
+    .tasks-preview {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      border-top: 1px dashed var(--border);
+      padding-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .timer-pill {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .timer-pill.overdue {
+      background: var(--red-bg);
+      color: var(--red);
+      border-color: var(--red-border);
+      animation: pulse 1.6s infinite;
+    }
+
+    .card-footer {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .card-footer .btn { flex: 1; justify-content: center; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(2px);
+      z-index: 100;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0;
+    }
+    @media (min-width: 720px) {
+      .modal-backdrop { align-items: center; padding: 18px; }
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      width: 100%;
+      max-width: 820px;
+      max-height: 92vh;
+      border-radius: 18px 18px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border);
+    }
+    @media (min-width: 720px) {
+      .modal { border-radius: 18px; }
+    }
+    .modal-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface-2);
+    }
+    .modal-header h2 { font-size: 16px; font-weight: 800; }
+    .modal-body {
+      padding: 16px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .modal-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: var(--surface-2);
+    }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      padding: 7px 12px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Form Controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 13.5px;
+    }
+    .field textarea { min-height: 76px; resize: vertical; }
+
+    /* Clinical Guide Blocks */
+    .guide-section {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .guide-section.redflags {
+      background: var(--red-bg);
+      border-color: var(--red-border);
+    }
+    .guide-section h4 {
+      font-size: 13.5px;
+      font-weight: 800;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .check-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 6px;
+    }
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 13px;
+      background: var(--surface);
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .check-item input { width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; }
+    .ddx-wrap, .orders-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .order-btn {
+      font-size: 12px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px dashed var(--primary);
+      background: var(--surface);
+      color: var(--primary);
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .order-btn:hover { background: var(--primary); color: #fff; }
+
+    /* Tasks List */
+    .task-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      margin-bottom: 6px;
+      font-size: 13px;
+    }
+    .task-row.done span { text-decoration: line-through; color: var(--text-muted); }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th, td {
+      padding: 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+      white-space: nowrap;
+    }
+    th { background: var(--surface-2); font-weight: 800; color: var(--text-muted); }
+
+    /* Code box */
+    pre.code-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 11.5px;
+      overflow-x: auto;
+      max-height: 240px;
+      direction: ltr;
+      text-align: left;
+      line-height: 1.45;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    /* FAB */
+    .fab {
+      position: fixed;
+      bottom: 18px;
+      left: 18px;
+      z-index: 50;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 13px 18px;
+      font-size: 14px;
+      font-weight: 800;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.4);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 200;
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 15px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: all 0.2s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      color: var(--text-muted);
+    }
+    .sbar-box {
+      width: 100%;
+      min-height: 240px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">⚡</div>
+      <div>
+        <h1>نبض الطوارئ | ER-Flow Command</h1>
+        <small>نظام فرز ومراقبة ذكي + مزامنة Google Sheets</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="syncBadge" class="sync-badge" onclick="openCloudModal()" title="إعدادات المزامنة السحابية">
+        <span class="sync-dot"></span>
+        <span id="syncText">غير مربوط</span>
+      </button>
+      <button class="btn btn-sm" onclick="exportShiftReport()" title="تصدير ملخص المناوبة">📋 تسليم المناوبة</button>
+      <button class="btn btn-sm" onclick="toggleDark()" id="darkBtn" title="الوضع الليلي">🌙</button>
+      <button class="btn btn-primary btn-sm" onclick="openAddModal()">+ مريض جديد</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Privacy Reminder -->
+    <div class="privacy-bar">
+      <span>🔒 <b>تنبيه الخصوصية:</b> لا تُدخل اسم المريض أو رقم الهوية أو رقم الملف (MRN). اكتفِ برقم السرير، العمر، والجنس فقط (مثال: <b>Resus 1 - M/54</b>).</span>
+      <button class="btn btn-sm" onclick="this.parentElement.style.display='none'">إخفاء</button>
+    </div>
+
+    <!-- Next Best Action Banner -->
+    <section id="nbaBanner" class="nba-banner">
+      <div>
+        <div class="nba-label">🎯 خطوتك التالية الأهم الآن</div>
+        <div id="nbaTitle" class="nba-title">جاري تحليل الأولويات...</div>
+        <div id="nbaSub" class="nba-sub"></div>
+      </div>
+      <button id="nbaBtn" class="btn btn-primary btn-sm" style="display:none;">فتح الحالة الآن</button>
+    </section>
+
+    <!-- Triage Stats & Filter -->
+    <section class="stats-grid" id="statsGrid"></section>
+
+    <!-- Search & Quick Tools -->
+    <section class="toolbar">
+      <input type="text" id="searchInput" class="search-input" placeholder="🔍 ابحث برقم السرير، الشكوى، أو الملاحظات..." oninput="renderBoard()" />
+      <button class="btn" onclick="openCloudModal()">☁️ Google Sheets & JSON</button>
+      <button class="btn" onclick="clearDemoOrReset()" title="بدء مناوبة جديدة">🧹 مناوبة جديدة</button>
+    </section>
+
+    <!-- Patients Grid -->
+    <section id="patientsGrid" class="patients-grid"></section>
+  </main>
+
+  <button class="fab" onclick="openAddModal()">+ إضافة مريض</button>
+  <div id="toast" class="toast"></div>
+
+  <!-- Add / Edit Patient Modal -->
+  <div id="addModal" class="modal-backdrop">
+    <div class="modal" style="max-width:600px;">
+      <div class="modal-header">
+        <h2 id="addModalTitle">➕ إضافة مريض جديد</h2>
+        <button class="btn btn-sm" onclick="closeModal('addModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="editPatientId" />
+        <div class="form-grid">
+          <div class="field">
+            <label>السرير / الرمز *</label>
+            <input id="fBed" placeholder="مثال: Resus 1 أو Bed 4" />
+          </div>
+          <div class="field">
+            <label>العمر</label>
+            <input id="fAge" type="number" min="0" max="120" placeholder="54" />
+          </div>
+          <div class="field">
+            <label>الجنس</label>
+            <select id="fSex">
+              <option value="M">ذكر (M)</option>
+              <option value="F">أنثى (F)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>الأولوية الأولية</label>
+            <select id="fStatus">
+              <option value="red">🔴 أحمر — حرج (Critical)</option>
+              <option value="yellow" selected>🟡 أصفر — متوسط (Urgent)</option>
+              <option value="green">🟢 أخضر — متحسن (Improved)</option>
+              <option value="gray">⚪ رمادي — منتظر/مستقر (Stable)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field" style="grid-column: span 2;">
+            <label>الشكوى الرئيسية (Chief Complaint)</label>
+            <select id="fComplaint"></select>
+          </div>
+          <div class="field">
+            <label>إعادة التقييم كل (دقيقة)</label>
+            <input id="fInterval" type="number" min="5" max="240" value="30" />
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h4>🩺 العلامات الحيوية الأولية (لحساب NEWS2 و qSOFA تلقائياً)</h4>
+          <div class="form-grid">
+            <div class="field"><label>BP الانقباضي (SBP)</label><input id="fSbp" type="number" placeholder="120" /></div>
+            <div class="field"><label>BP الانبساطي (DBP)</label><input id="fDbp" type="number" placeholder="80" /></div>
+            <div class="field"><label>النبض (HR)</label><input id="fHr" type="number" placeholder="88" /></div>
+            <div class="field"><label>التنفس (RR)</label><input id="fRr" type="number" placeholder="18" /></div>
+            <div class="field"><label>الأكسجين (SpO2 %)</label><input id="fSpo2" type="number" placeholder="98" /></div>
+            <div class="field"><label>الحرارة (°C)</label><input id="fTemp" type="number" step="0.1" placeholder="37.0" /></div>
+            <div class="field">
+              <label>على أكسجين إضافي؟</label>
+              <select id="fO2">
+                <option value="no">لا (Room Air)</option>
+                <option value="yes">نعم (On O2)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>الوعي (AVPU)</label>
+              <select id="fAvpu">
+                <option value="A">Alert (واعٍ)</option>
+                <option value="C">Confusion (تشوش جديد)</option>
+                <option value="V">Voice (يستجيب للصوت)</option>
+                <option value="P">Pain (يستجيب للألم)</option>
+                <option value="U">Unresponsive (غير مستجيب)</option>
+              </select>
+            </div>
+            <div class="field"><label>السكر العشوائي (RBS mg/dL)</label><input id="fRbs" type="number" placeholder="اختياري" /></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>ملاحظة سريعة / تاريخ مرضي مختصر (PMH / Allergies)</label>
+          <textarea id="fNotes" placeholder="مثال: DM, HTN, No known drug allergy..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="closeModal('addModal')">إلغاء</button>
+        <button class="btn btn-primary" onclick="saveNewPatient()">💾 حفظ المريض</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Patient Details Modal -->
+  <div id="detailModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="dTitle">تفاصيل الحالة</h2>
+          <small id="dSub" style="color:var(--text-muted);"></small>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn btn-sm btn-danger" onclick="deleteCurrentPatient()">🗑 حذف</button>
+          <button class="btn btn-sm" onclick="closeModal('detailModal')">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="tabs">
+          <button class="tab-btn active" onclick="switchTab('tabVitals', this)">📊 العلامات الحيوية</button>
+          <button class="tab-btn" onclick="switchTab('tabGuide', this)">🧠 دليل History & Exam</button>
+          <button class="tab-btn" onclick="switchTab('tabTasks', this)">✅ المهام والطلبات</button>
+          <button class="tab-btn" onclick="switchTab('tabSbar', this)">📋 تسليم SBAR</button>
+        </div>
+
+        <!-- Tab 1: Vitals -->
+        <div id="tabVitals" class="tab-pane active">
+          <div id="dAlerts" class="chips-row" style="margin-bottom:10px;"></div>
+
+          <div class="guide-section">
+            <h4>➕ تسجيل قراءة جديدة للعلامات الحيوية (إعادة تقييم)</h4>
+            <div class="form-grid">
+              <div class="field"><label>SBP</label><input id="nvSbp" type="number" /></div>
+              <div class="field"><label>DBP</label><input id="nvDbp" type="number" /></div>
+              <div class="field"><label>HR</label><input id="nvHr" type="number" /></div>
+              <div class="field"><label>RR</label><input id="nvRr" type="number" /></div>
+              <div class="field"><label>SpO2 %</label><input id="nvSpo2" type="number" /></div>
+              <div class="field"><label>Temp °C</label><input id="nvTemp" type="number" step="0.1" /></div>
+              <div class="field">
+                <label>O2 إضافي</label>
+                <select id="nvO2"><option value="no">Room Air</option><option value="yes">On O2</option></select>
+              </div>
+              <div class="field">
+                <label>AVPU</label>
+                <select id="nvAvpu">
+                  <option value="A">A - Alert</option>
+                  <option value="C">C - Confusion</option>
+                  <option value="V">V - Voice</option>
+                  <option value="P">P - Pain</option>
+                  <option value="U">U - Unresponsive</option>
+                </select>
+              </div>
+              <div class="field"><label>RBS</label><input id="nvRbs" type="number" placeholder="اختياري" /></div>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="addVitalReading()">💾 تسجيل القراءة وتصفير مؤقت إعادة التقييم</button>
+          </div>
+
+          <div class="guide-section">
+            <h4>📈 تطور العلامات الحيوية عبر الوقت (Vitals Trend)</h4>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>الوقت</th>
+                    <th>BP</th>
+                    <th>HR</th>
+                    <th>RR</th>
+                    <th>SpO2</th>
+                    <th>Temp</th>
+                    <th>AVPU</th>
+                    <th>NEWS2</th>
+                    <th>qSOFA</th>
+                  </tr>
+                </thead>
+                <tbody id="vitalsHistoryBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>ملاحظات الطبيب (تُحفظ تلقائياً وتدخل في SBAR)</label>
+            <textarea id="dNotes" oninput="updateCurrentNotes(this.value)"></textarea>
+          </div>
+        </div>
+
+        <!-- Tab 2: Clinical Guide -->
+        <div id="tabGuide" class="tab-pane">
+          <div class="field" style="margin-bottom:12px;">
+            <label>تغيير قالب الشكوى الرئيسية:</label>
+            <select id="dComplaintSelect" onchange="changeCurrentComplaint(this.value)"></select>
+          </div>
+          <div id="guideContainer"></div>
+        </div>
+
+        <!-- Tab 3: Tasks -->
+        <div id="tabTasks" class="tab-pane">
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <input id="newTaskInput" class="search-input" placeholder="أضف مهمة أو طلب (مثال: إعادة Troponin بعد ساعتين)..." onkeydown="if(event.key==='Enter') addTaskToCurrent()" />
+            <button class="btn btn-primary" onclick="addTaskToCurrent()">+ إضافة</button>
+          </div>
+          <div id="tasksContainer"></div>
+        </div>
+
+        <!-- Tab 4: SBAR -->
+        <div id="tabSbar" class="tab-pane">
+          <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">
+            يتم تجميع هذا الملخص تلقائياً من آخر علامات حيوية، والعناصر الإيجابية المؤشّر عليها في الـ History والفحص، والمهام المعلقة.
+          </p>
+          <textarea id="sbarOutput" class="sbar-box" readonly></textarea>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="copyText(document.getElementById('sbarOutput').value, 'تم نسخ ملخص SBAR')">📋 نسخ ملخص SBAR</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud Sync & Backup Modal -->
+  <div id="cloudModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>☁️ الربط السحابي (Google Sheets) والنسخ الاحتياطي</h2>
+        <button class="btn btn-sm" onclick="closeModal('cloudModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="guide-section">
+          <h4>🔗 إعدادات الاتصال بملف Google Sheets الخاص بك</h4>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+            تُحفظ هذه الإعدادات محلياً على متصفحك فقط ولا تُكشف في الكود العام. يمكنك ربط أي جهاز بنفس الرابط والرمز السري لمزامنة الحالات.
+          </p>
+          <div class="form-grid">
+            <div class="field" style="grid-column: span 2;">
+              <label>رابط Google Apps Script (Web App URL)</label>
+              <input id="cUrl" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" />
+            </div>
+            <div class="field">
+              <label>الرمز السري (Secret PIN)</label>
+              <input id="cPin" type="password" dir="ltr" placeholder="أدخل الرمز السري" />
+            </div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;margin:8px 0 12px;cursor:pointer;">
+            <input type="checkbox" id="cAuto" style="width:16px;height:16px;" />
+            تفعيل المزامنة التلقائية (Auto-Sync) — يرفع التعديلات بعد 2.5 ثانية تلقائياً
+          </label>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button class="btn btn-primary" onclick="saveCloudConfigAndTest()">🔌 حفظ واختبار الاتصال</button>
+            <button class="btn" onclick="cloudPush(false)">⬆️ رفع الحالات (Push)</button>
+            <button class="btn" onclick="cloudPull()">⬇️ جلب من السحابة (Pull)</button>
+            <button class="btn btn-success" onclick="cloudArchiveShift()">📦 أرشفة المناوبة في Sheets</button>
+          </div>
+          <div id="cloudStatusMsg" style="margin-top:10px;font-size:12.5px;font-weight:700;"></div>
+        </div>
+
+        <div class="guide-section">
+          <h4>💾 نسخ احتياطي محلي (ملف JSON بدون إنترنت)</h4>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button class="btn" onclick="exportJson()">⬇️ تصدير ملف JSON</button>
+            <label class="btn" style="cursor:pointer;">
+              ⬆️ استيراد ملف JSON
+              <input type="file" accept=".json" style="display:none;" onchange="importJson(event)" />
+            </label>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h4>📜 كود Google Apps Script (نسخ ولصق مرة واحدة)</h4>
+          <ol style="font-size:12.5px;padding-right:18px;margin-bottom:10px;color:var(--text-muted);line-height:1.7;">
+            <li>افتح ملف Google Sheet الخاص بك ← <b>Extensions</b> ← <b>Apps Script</b>.</li>
+            <li>امسح الكود الموجود والصق الكود أدناه، ثم استبدل <code>CHANGE_ME_PIN</code> برمزك السري الخاص.</li>
+            <li>اضغط <b>Save</b> ← <b>Deploy</b> ← <b>New deployment</b> ← <b>Web app</b>.</li>
+            <li>اجعل <b>Execute as: Me</b> و <b>Who has access: Anyone</b> ← <b>Deploy</b> ثم انسخ الرابط وألصقه بالأعلى.</li>
+          </ol>
+          <button class="btn btn-sm btn-primary" style="margin-bottom:8px;" onclick="copyText(document.getElementById('gasCode').textContent, 'تم نسخ كود Google Apps Script')">📋 نسخ الكود كاملاً</button>
+          <pre id="gasCode" class="code-box"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shift Report Modal -->
+  <div id="reportModal" class="modal-backdrop">
+    <div class="modal" style="max-width:700px;">
+      <div class="modal-header">
+        <h2>📋 تقرير تسليم المناوبة الكامل (Shift Handover)</h2>
+        <button class="btn btn-sm" onclick="closeModal('reportModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <textarea id="shiftReportText" class="sbar-box" style="min-height:320px;" readonly></textarea>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="copyText(document.getElementById('shiftReportText').value, 'تم نسخ تقرير المناوبة')">📋 نسخ التقرير</button>
+        <button class="btn" onclick="closeModal('reportModal')">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ===================== 13 ER CLINICAL GUIDES =====================
+const CLINICAL_GUIDES = {
+  chest_pain: {
+    name: "ألم الصدر (Chest Pain)",
+    redFlags: [
+      "ألم ضاغط ممتد للذراع/الفك/الظهر + تعرق بارد (ACS)",
+      "ألم تمزقي حاد مفاجئ بين الكتفين أو فرق ضغط بين الذراعين (Aortic Dissection)",
+      "ضيق نفس مفاجئ + تسارع نبض + عوامل خطورة للجلطة (PE)",
+      "غياب أصوات التنفس من جهة + هبوط ضغط (Tension Pneumothorax)"
+    ],
+    history: [
+      "SOCRATES للألم (البداية، المكان، الإشعاع، الشدة، المدة)",
+      "هل يزداد بالمجهود أو التنفس العميق (Pleuritic) أو الاستلقاء؟",
+      "أعراض مصاحبة: تعرق، غثيان، ضيق نفس، خفقان، إغماء",
+      "عوامل خطورة قلبية: DM, HTN, Smoking, Dyslipidemia, Family Hx",
+      "عوامل خطورة PE: سفر طويل، عملية حديثة، تورم ساق، سرطان"
+    ],
+    exam: [
+      "فحص النبض والضغط بالذراعين + أوردة الرقبة (JVP)",
+      "سماع القلب (S3, S4, Murmurs, Rub)",
+      "سماع الرئتين (Crackles, Wheeze, Decreased air entry)",
+      "فحص جدار الصدر للألم الموضعي (Reproducible tenderness)",
+      "فحص الساقين لتورم أحادي الجانب (DVT signs)"
+    ],
+    ddx: ["ACS / STEMI / NSTEMI", "Pulmonary Embolism", "Aortic Dissection", "Pneumothorax", "Pericarditis", "GERD / MSK"],
+    orders: ["ECG خلال 10 دقائق", "High-sensitivity Troponin (0 & 2h)", "CXR Portable", "CBC + Renal + Coag + D-Dimer", "IV Access + O2 if SpO2<94%", "Aspirin 300mg (بعد استبعاد الموانع)"]
+  },
+  dyspnea: {
+    name: "ضيق التنفس (Shortness of Breath)",
+    redFlags: [
+      "عدم القدرة على إكمال جملة + استخدام العضلات المساعدة",
+      "SpO2 < 90% أو صامت الصدر (Silent Chest)",
+      "صرير شهيقي (Stridor) أو تورم شفاه/لسان",
+      "تغير مستوى الوعي أو إرهاق تنفسي (CO2 narcosis)"
+    ],
+    history: [
+      "البداية: مفاجئة (PE/Pneumothorax) أم تدريجية (HF/Pneumonia)؟",
+      "هل يوجد أزيز (Wheeze)، كحة ببلغم أو دم، حمى؟",
+      "ضيق عند الاستلقاء (Orthopnea / PND) وتورم القدمين؟",
+      "تاريخ ربو / COPD / قصور قلب وهل التزم بالبخاخات والمدرات؟",
+      "تعرض لحساسية أو دواء جديد أو جسم غريب"
+    ],
+    exam: [
+      "معدل التنفس، الجهد التنفسي، والزرقة (Cyanosis)",
+      "انحراف القصبة الهوائية (Tracheal deviation) و JVP",
+      "سماع الصدر بالكامل (Wheeze, Crackles, Bronchial, Silent)",
+      "القرع على الصدر (Hyperresonance vs Dullness)",
+      "فحص تورم الساقين وحرارة الأطراف"
+    ],
+    ddx: ["Acute Pulmonary Edema", "Asthma / COPD Exacerbation", "Pneumonia", "Pulmonary Embolism", "Pneumothorax", "Anaphylaxis / Metabolic Acidosis"],
+    orders: ["ABG / VBG + Lactate", "CXR Portable", "ECG", "CBC + CRP + BNP + Renal", "Nebulizer (Salbutamol/Ipratropium)", "O2 Titration (88-92% COPD / >94% Others)"]
+  },
+  abd_pain: {
+    name: "ألم البطن الحاد (Acute Abdominal Pain)",
+    redFlags: [
+      "بطن صلب كاللوح (Board-like rigidity) أو ألم ارتدادي (Rebound)",
+      "هبوط ضغط + ألم بطني/ظهري فوق 50 سنة (Ruptured AAA)",
+      "أنثى في سن الإنجاب + ألم أسفل البطن/دوخة (Ectopic Pregnancy)",
+      "ألم شديد غير متناسب مع الفحص السريري (Mesenteric Ischemia)"
+    ],
+    history: [
+      "مكان الألم الدقيق (RUQ, Epigastric, RLQ, LLQ, Diffuse) وانتقاله",
+      "علاقته بالأكل، الغثيان/القيء (دموي أم صفراوي؟)، الإسهال/الإمساك",
+      "توقف الغازات أو البراز (Obstruction)",
+      "أعراض بولية أو نسائية + تاريخ آخر دورة شهرية (LMP)",
+      "عمليات بطن سابقة أو استخدام مسكنات NSAIDs"
+    ],
+    exam: [
+      "ملاحظة انتفاخ البطن والندبات الجراحية",
+      "الجس اللطيف ثم العميق: Guarding, Rigidity, Rebound",
+      "علامات خاصة: Murphy's / McBurney's / Rovsing's / Flank tenderness",
+      "سماع أصوات الأمعاء + فحص الفتوق (Hernia orifices)",
+      "فحص نبض الأبهر البطني + فحص الشرج/الخصية عند اللزوم"
+    ],
+    ddx: ["Appendicitis", "Cholecystitis / Pancreatitis", "Perforated Viscus", "Bowel Obstruction", "Ectopic Pregnancy", "Ruptured AAA / Mesenteric Ischemia"],
+    orders: ["Urine Pregnancy Test (كل أنثى بسن الإنجاب)", "CBC + LFT + Lipase + Renal + Lactate", "IV Fluids + Analgesia + Antiemetic", "ECG (لألم أعلى البطن)", "U/S Abdomen أو CT Abdomen/Pelvis", "NPO + Surgical Consult عند اللزوم"]
+  },
+  fever_sepsis: {
+    name: "الحمى واشتباه الإنتان (Fever / Sepsis)",
+    redFlags: [
+      "qSOFA ≥ 2 أو هبوط ضغط (SBP < 90 / MAP < 65)",
+      "طفح نزفي لا يزول بالضغط (Non-blanching petechiae) + تيبس رقبة",
+      "نقص مناعة / علاج كيماوي حديث (Febrile Neutropenia)",
+      "ارتفاع Lactate > 2 أو قلة إدرار البول"
+    ],
+    history: [
+      "مدة الحمى، الرعشة (Rigors)، وأعلى قراءة مسجلة",
+      "البحث عن البؤرة: تنفسي، بولي، هضمي، جلدي، عصبي، قساطر",
+      "هل تلقى مضاداً حيوياً مؤخراً؟ وهل هناك حساسية أدوية؟",
+      "أمراض مزمنة: سكري، فشل كلوي، أورام، مثبطات مناعة",
+      "سفر حديث أو مخالطة مرضى"
+    ],
+    exam: [
+      "تقييم الوعي (GCS) وتيبس الرقبة (Meningism)",
+      "فحص الصدر، البطن، الخاصرتين (CVA tenderness)",
+      "فحص الجلد بالكامل (Cellulitis, Abscess, Petechiae, Diabetic foot)",
+      "فحص مواقع القساطر (IV lines / Foley catheter)",
+      "زمن امتلاء الشعيرات (Capillary refill) وبرودة الأطراف"
+    ],
+    ddx: ["Sepsis / Septic Shock", "Pneumonia", "Urosepsis / Pyelonephritis", "Meningitis", "Cellulitis / Necrotizing Fasciitis", "Intra-abdominal Sepsis"],
+    orders: ["Sepsis 6: 2x Blood Cultures قبل المضاد", "VBG / Lactate", "CBC + CRP + Procalcitonin + Renal + LFT", "Urinalysis & Culture + CXR", "IV Broad-Spectrum Antibiotics خلال ساعة", "IV Crystalloid Bolus + متابعة Urine Output"]
+  },
+  headache: {
+    name: "الصداع الحاد (Acute Headache)",
+    redFlags: [
+      "صداع رعدي يصل للذروة خلال ثوانٍ (Thunderclap — SAH)",
+      "حمى + تيبس رقبة + تغير وعي أو طفح (Meningitis)",
+      "ضعف عصبي بؤري، ازدواج رؤية، أو وذمة حليمة العصب البصري",
+      "بداية جديدة فوق عمر 50 + ألم صدغي/فك (GCA) أو مريض أورام/حامل"
+    ],
+    history: [
+      "سرعة البداية (ثوانٍ أم ساعات؟) وهل هو أسوأ صداع بحياته؟",
+      "هل تكرر سابقاً (شقيقة/توتر) أم مختلف عن المعتاد؟",
+      "أعراض مصاحبة: رهاب الضوء، قيء، حمى، تشوش رؤية، ألم عين",
+      "إصابة رأس حديثة أو استخدام مميعات دم",
+      "حمل أو نفاس (Preeclampsia / CVST)"
+    ],
+    exam: [
+      "GCS والتركيز + فحص الأعصاب القحفية وحدقتي العين (Pupils)",
+      "علامات السحايا (Neck stiffness, Kernig's, Brudzinski's)",
+      "فحص القوة العضلية والإحساس والتوازن (Cerebellar)",
+      "فحص الشريان الصدغي (Temporal artery tenderness) وفحص العين",
+      "قياس ضغط الدم بدقة"
+    ],
+    ddx: ["Subarachnoid Hemorrhage", "Meningitis / Encephalitis", "Intracranial Hemorrhage / Mass", "CVST", "Acute Angle-Closure Glaucoma", "Migraine / Tension"],
+    orders: ["Non-contrast CT Brain عاجل", "CBC + Coag + Electrolytes + ESR/CRP", "IV Analgesia + Antiemetic", "Blood Cultures + Empiric Abx إذا اشتبهت Meningitis", "استشارة أعصاب / LP بعد الـ CT إذا لزم"]
+  },
+  syncope: {
+    name: "الدوخة أو الإغماء (Dizziness / Syncope)",
+    redFlags: [
+      "إغماء أثناء المجهود أو الاستلقاء أو بدون أعراض تحذيرية (Cardiac)",
+      "ألم صدر، خفقان قبل الإغماء، أو تاريخ عائلي لموت مفاجئ",
+      "هبوط ضغط مستمر أو فقر دم شديد (GI bleed / Ectopic)",
+      "أعراض جذع الدماغ (Diplopia, Dysarthria, Ataxia — Central Vertigo)"
+    ],
+    history: [
+      "قبل الحدث: دوار غرف (Vertigo) أم زغللة وتعرق (Vasovagal) أم فجأة؟",
+      "أثناء الحدث (شاهد عيان): حركات تشنجية؟ عض لسان؟ سلس بول؟",
+      "بعد الحدث: هل استعاد وعيه فوراً أم بقي مشوشاً (Post-ictal)؟",
+      "الأدوية: خافضات ضغط، مدرات، أدوية تطيل QT، سكري",
+      "نزيف أسود/أحمر أو جفاف أو حمل"
+    ],
+    exam: [
+      "ضغط الدم بوضعية الاستلقاء والوقوف (Orthostatic BP)",
+      "فحص القلب للنفخات (خاصة Aortic Stenosis)",
+      "فحص عصبي شامل + HINTS Exam إذا كان دواراً مستمراً",
+      "فحص الشحوب والترطيب + علامات إصابة الرأس من السقوط"
+    ],
+    ddx: ["Arrhythmia / Heart Block", "Vasovagal / Orthostatic", "Aortic Stenosis / PE", "Occult Bleeding / Ectopic", "Posterior Circulation Stroke", "BPPV / Vestibular Neuritis"],
+    orders: ["ECG 12-Lead (افحص QT, Brugada, Blocks, Ischemia)", "RBS فوري", "CBC + Electrolytes + Renal", "Cardiac Monitor", "Urine Pregnancy Test للإناث", "Troponin / Echo حسب التقييم"]
+  },
+  stroke: {
+    name: "ضعف عصبي / اشتباه جلطة (Stroke / TIA)",
+    redFlags: [
+      "وقت آخر مشاهدة طبيعي (Last Known Well) أقل من 4.5 ساعة (Thrombolysis window)",
+      "تدهور سريع في الوعي أو عدم حماية مجرى الهواء (GCS ≤ 8)",
+      "انخفاض سكر الدم المقلّد للجلطة (Hypoglycemia — قِس RBS فوراً!)",
+      "صداع شديد مفاجئ أو استخدام مميعات دم (ICH)"
+    ],
+    history: [
+      "تحديد دقيق بالساعة والدقيقة لآخر وقت كان فيه طبيعياً (LKW)",
+      "الأعراض: ضعف وجه/ذراع/ساق، ثقل لسان، فقدان بصر، عدم اتزان",
+      "موانع إذابة الجلطة: نزيف سابق، جراحة حديثة، مميعات (Warfarin/DOAC)",
+      "عوامل خطورة: رجفان أذيني (AF)، ضغط، سكري، جلطات سابقة"
+    ],
+    exam: [
+      "تقييم سريع بمقياس NIHSS (الوعي، النظر، الوجه، الأطراف، الكلام)",
+      "تقييم مجرى الهواء والبلع (NPO حتى تقييم البلع)",
+      "فحص نبض القلب (انتظام أم AF؟) والضغط",
+      "فحص حدقتي العين واستجابتهما"
+    ],
+    ddx: ["Acute Ischemic Stroke", "Intracerebral Hemorrhage", "Hypoglycemia (Stroke Mimic)", "Post-ictal Todd's Paralysis", "Hemiplegic Migraine", "Brain Tumor / Abscess"],
+    orders: ["RBS فوري بجانب السرير", "تفعيل كود الجلطة (Stroke Code)", "CT Brain + CT Angiography عاجل", "ECG + Monitor", "CBC + Coag (INR/PTT) + Renal + Troponin", "NPO + عدم خفض الضغط بعنف قبل الـ CT"]
+  },
+  seizure: {
+    name: "تشنجات (Seizure)",
+    redFlags: [
+      "تشنج مستمر > 5 دقائق أو متكرر بدون استعادة وعي (Status Epilepticus)",
+      "نقص أكسجة أو انسداد مجرى الهواء",
+      "حامل (Eclampsia — أعطِ Magnesium Sulfate!)",
+      "حمى + تيبس رقبة، أو إصابة رأس، أو هبوط سكر/صوديوم شديد"
+    ],
+    history: [
+      "وصف النوبة: بؤرية أم معممة؟ المدة؟ ومدة التشوش بعدها؟",
+      "هل هي أول نوبة في حياته أم مريض صرع (التزامه بالدواء)؟",
+      "محفزات: حمى، قلة نوم، كحول/انسحاب، إصابة رأس، أدوية جديدة",
+      "احتمال الحمل لدى الإناث"
+    ],
+    exam: [
+      "ABCDE وحماية مجرى الهواء ووضعية الإفاقة",
+      "تقييم GCS وحدقتي العين وعلامات بؤرية (Todd's paresis)",
+      "فحص عض اللسان وإصابات السقوط (الكتف/الرأس)",
+      "البحث عن حمى أو تيبس رقبة أو علامات تسمم"
+    ],
+    ddx: ["Epilepsy / Breakthrough Seizure", "Status Epilepticus", "Hypoglycemia / Hyponatremia", "CNS Infection / Stroke / ICH", "Eclampsia", "Alcohol Withdrawal / Toxins"],
+    orders: ["RBS فوري + O2 + IV Access", "Benzodiazepine IV (Lorazepam/Midazolam) إذا مستمر", "VBG + Electrolytes (Na, Ca, Mg) + Renal + CBC", "ECG + Urine Pregnancy Test", "CT Brain (لأول نوبة أو إصابة أو علامة بؤرية)", "Anti-epileptic Load (Levetiracetam) إذا تكرر"]
+  },
+  gi_bleed: {
+    name: "نزيف هضمي (GI Bleeding)",
+    redFlags: [
+      "عدم استقرار ديناميكي (SBP < 90, HR > 110, Orthostasis)",
+      "قيء دموي غزير أو براز أسود قطراني (Melena) مستمر",
+      "تليف كبد معروف (اشتباه دوالي مريء — Variceal Bleed)",
+      "تغير وعي أو نقص هيموغلوبين شديد"
+    ],
+    history: [
+      "طبيعة النزيف: قيء دموي أحمر/قهوي، Melena، أم دم أحمر مع البراز؟",
+      "الكمية وعدد المرات وهل يوجد دوخة/إغماء؟",
+      "الأدوية: NSAIDs، أسبرين، مميعات (Warfarin/DOAC)، كورتيزون",
+      "تاريخ قرحة، تليف كبد، دوالي، أو جراحة أبهر سابقة"
+    ],
+    exam: [
+      "علامات الصدمة: شحوب، برودة أطراف، تسرع نبض، هبوط ضغط",
+      "فحص البطن (ألم، استسقاء، تضخم طحال/كبد)",
+      "علامات تليف الكبد (Jaundice, Spider nevi, Asterixis)",
+      "فحص الشرج (PR Exam) للتأكد من لون البراز/Melena"
+    ],
+    ddx: ["Peptic Ulcer Disease", "Esophageal Varices", "Mallory-Weiss Tear", "Diverticular Bleed", "GI Malignancy", "Hemorrhoids"],
+    orders: ["2 Large-Bore IV Cannulas (16-18G) + IV Fluids", "CBC + Type & Crossmatch (PRBCs) + Coag + LFT + Renal + VBG", "IV PPI (Omeprazole/Pantoprazole)", "Octreotide + Ceftriaxone إذا اشتبهت دوالي/تليف", "NPO + GI Consult للمنظار", "عكس المميعات إذا لزم"]
+  },
+  trauma: {
+    name: "إصابات وحوادث (Trauma / Injury)",
+    redFlags: [
+      "تهديد مجرى الهواء أو إصابة عنق (C-spine)",
+      "نزيف خارجي غزير أو اشتباه نزيف داخلي/صدمة",
+      "إصابة صدرية مهددة للحياة (Tension PTX / Hemothorax / Flail)",
+      "تدهور GCS أو كسر مفتوح أو نقص تروية طرف"
+    ],
+    history: [
+      "آلية الإصابة (Mechanism): سرعة الحادث، سقوط من ارتفاع، طعن؟",
+      "فقدان وعي أو قيء أو فقدان ذاكرة بعد الحادث؟",
+      "أماكن الألم (الرقبة، الصدر، البطن، الحوض، الأطراف)",
+      "AMPLE: حساسية، أدوية (مميعات!)، أمراض، آخر وجبة، تفاصيل الحدث"
+    ],
+    exam: [
+      "Primary Survey (ATLS): Airway + C-spine, Breathing, Circulation",
+      "Disability (GCS + Pupils + تحريك الأطراف)",
+      "Exposure (كشف كامل ومنع انخفاض الحرارة) + Log-roll للظهر",
+      "فحص النبض الطرفي والإحساس والحركة (Neurovascular status)"
+    ],
+    ddx: ["Hemorrhagic Shock / Internal Bleed", "Traumatic Brain Injury", "Pneumo/Hemothorax", "Pelvic / Long Bone Fracture", "Spinal Cord Injury"],
+    orders: ["2 Large-Bore IV + Fluid/Blood Resuscitation", "eFAST Ultrasound بجانب السرير", "CBC + Group & Save + Coag + Lactate", "Trauma X-rays / Pan-CT حسب الحالة", "IV Analgesia + Tetanus + TXA (خلال 3 ساعات للنزف الشديد)", "تثبيت العنق/الحوض/الكسور + Surgical/Ortho Consult"]
+  },
+  anaphylaxis: {
+    name: "رد فعل تحسسي / صدمة تحسسية (Anaphylaxis)",
+    redFlags: [
+      "تورم اللسان/الشفاه، بحة صوت، صرير (Stridor) — تهديد مجرى الهواء",
+      "صفير صدري شديد أو نقص أكسجة",
+      "هبوط ضغط (SBP < 90) أو دوخة/إغماء",
+      "إصابة جهازين أو أكثر بعد تعرض لمثير (جلد + تنفس/دورة دموية/هضمي)"
+    ],
+    history: [
+      "المثير المحتمل ووقت التعرض (دواء، طعام، لدغة حشرة، صبغة أشعة)",
+      "هل استخدم قلم الإبينفرين (EpiPen) قبل الوصول؟",
+      "تاريخ حساسية سابقة أو ربو أو استخدام حاصرات بيتا (Beta-blockers)"
+    ],
+    exam: [
+      "تقييم فوري لمجرى الهواء (اللسان، اللهات، Stridor)",
+      "سماع الصدر للأزيز وتقييم SpO2",
+      "الضغط والنبض والتروية",
+      "فحص الجلد (Urticaria, Angioedema, Flushing)"
+    ],
+    ddx: ["Anaphylaxis / Anaphylactic Shock", "Severe Asthma", "Hereditary Angioedema", "Simple Urticaria", "Vasovagal Syncope"],
+    orders: ["IM Epinephrine 0.5mg (1:1000) في الفخذ الخارجي فوراً (يُكرر كل 5-15 د)", "إيقاف المثير + استلقاء ورفع الساقين + O2 عالي التدفق", "IV Crystalloid Bolus سريع", "Nebulized Salbutamol للأزيز", "Antihistamine + IV Hydrocortisone (مساعد فقط بعد الأدرينالين)", "مراقبة 4-6 ساعات على الأقل (خطر Biphasic reaction)"]
+  },
+  glucose: {
+    name: "اضطراب السكر (DKA / HHS / Hypoglycemia)",
+    redFlags: [
+      "هبوط سكر < 70 مع تشوش أو إغماء (أعطِ Dextrose IV فوراً!)",
+      "تنفس كوسماول (Kussmaul)، جفاف شديد، ورائحة أسيتون (DKA)",
+      "pH < 7.1 أو بوتاسيوم < 3.3 (لا تبدأ الإنسولين قبل تصحيح البوتاسيوم!)",
+      "تغير شديد في الوعي مع سكر > 600 (HHS)"
+    ],
+    history: [
+      "نوع السكري والجرعات وهل نسي الإنسولين؟",
+      "البحث عن المحفز (5 I's): التهاب، جلطة، نقص جرعة، كحول، حمل",
+      "غثيان، قيء، ألم بطن، عطش وتبول شديد",
+      "في الهبوط: نوع الدواء (Sulfonylurea؟)، آخر وجبة، كحول"
+    ],
+    exam: [
+      "مستوى الوعي (GCS) وعلامات الجفاف (الأغشية، الضغط، النبض)",
+      "نمط التنفس (عميق وسريع) ورائحة الفم",
+      "فحص شامل للبحث عن بؤرة التهاب (صدر، بطن، قدم سكري، بول)"
+    ],
+    ddx: ["DKA", "HHS", "Severe Hypoglycemia", "Sepsis", "Lactic Acidosis", "Toxic Alcohols"],
+    orders: ["RBS + Blood/Urine Ketones + VBG (pH, HCO3, K+, Lactate)", "للهبوط: IV D50W أو D10W + إعادة RBS بعد 15 د", "لـ DKA: IV Normal Saline 1L أول ساعة + تصحيح K+", "IV Regular Insulin Infusion (فقط بعد التأكد أن K+ > 3.3)", "CBC + Renal + Electrolytes + ECG + Urinalysis", "خريطة متابعة سكر وبوتاسيوم كل ساعة-ساعتين"]
+  },
+  renal_colic: {
+    name: "مغص كلوي / التهاب مسالك (Renal Colic / UTI)",
+    redFlags: [
+      "حمى + ألم خاصرة مع حصوة سادة (Obstructed Infected Kidney — طارئ جراحي!)",
+      "ألم خاصرة في مريض > 50 سنة أو مدخن (استبعد Ruptured AAA!)",
+      "كلية وحيدة (Solitary kidney) أو ارتفاع حاد في الكرياتينين أو انقطاع بول",
+      "ألم حاد في الخصية (Testicular Torsion)"
+    ],
+    history: [
+      "ألم مغصي شديد بالخاصرة يمتد للمغبن (Loin to groin) مع عدم ارتياح في أي وضعية",
+      "أعراض بولية: حرقة، تكرار، بول دموي، عكارة، قلة إدرار",
+      "حمى أو قشعريرة أو قيء يمنع الشرب",
+      "تاريخ حصوات سابقة أو كلية وحيدة أو حمل"
+    ],
+    exam: [
+      "الحرارة والضغط والنبض",
+      "ألم بالطرق على الخاصرة (CVA tenderness)",
+      "فحص البطن لاستبعاد كتلة نابضة (AAA) أو بطن جراحي",
+      "فحص الخصيتين في الذكور لاستبعاد الالتواء"
+    ],
+    ddx: ["Ureteric Stone (Renal Colic)", "Pyelonephritis / Obstructed Infected Stone", "Ruptured AAA", "Ectopic / Ovarian Torsion", "Testicular Torsion", "Musculoskeletal Back Pain"],
+    orders: ["Urinalysis + Urine Pregnancy Test (للإناث)", "CBC + Renal Function (Cr/BUN) + CRP", "IV/IM NSAID (Ketorolac/Diclofenac) + Paracetamol + Antiemetic", "IV Fluids إذا كان هناك قيء/جفاف", "Bedside Renal U/S أو Low-dose CT KUB", "استشارة مسالك عاجلة إذا وجدت حمى/انسداد/ارتفاع كرياتينين"]
+  }
+};
+
+// ===================== APPS SCRIPT TEMPLATE =====================
+const GAS_CODE_TEMPLATE = `// ===== ER-Flow Command — Google Apps Script Backend =====
+const SECRET_PIN = "CHANGE_ME_PIN"; // <-- غيّر هذا الرمز إلى رمزك السري الخاص
+const ACTIVE_SHEET = "ActivePatients";
+const ARCHIVE_SHEET = "ShiftArchives";
+
+function doPost(e) {
+  try {
+    const body = JSON.parse(e.postData.contents || "{}");
+    if (String(body.pin || "") !== SECRET_PIN) {
+      return jsonOut({ ok: false, error: "الرمز السري غير صحيح (Invalid PIN)" });
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const action = body.action || "ping";
+
+    if (action === "ping") {
+      ensureSheets(ss);
+      return jsonOut({ ok: true, message: "تم الاتصال بملف Google Sheet بنجاح!", sheetName: ss.getName() });
+    }
+
+    if (action === "push") {
+      const sh = ensureActiveSheet(ss);
+      const patients = Array.isArray(body.patients) ? body.patients : [];
+      sh.clearContents();
+      sh.appendRow(["ID", "Bed", "AgeSex", "Status", "Complaint", "NEWS2", "qSOFA", "LastVitals", "UpdatedAt", "RawJSON"]);
+      patients.forEach(function(p) {
+        const lv = (p.vitalsHistory && p.vitalsHistory.length) ? p.vitalsHistory[p.vitalsHistory.length - 1] : {};
+        const vStr = lv.sbp ? ("BP " + lv.sbp + "/" + (lv.dbp||"") + " HR " + lv.hr + " RR " + lv.rr + " SpO2 " + lv.spo2 + "% T " + lv.temp) : "-";
+        sh.appendRow([
+          p.id, p.bed, (p.sex || "") + "/" + (p.age || ""), p.status,
+          p.complaint, lv.news2 ?? "", lv.qsofa ?? "", vStr,
+          new Date().toISOString(), JSON.stringify(p)
+        ]);
+      });
+      return jsonOut({ ok: true, count: patients.length, syncedAt: new Date().toISOString() });
+    }
+
+    if (action === "pull") {
+      const sh = ensureActiveSheet(ss);
+      const data = sh.getDataRange().getValues();
+      const patients = [];
+      for (let i = 1; i < data.length; i++) {
+        const raw = data[i][9];
+        if (raw) {
+          try { patients.push(JSON.parse(raw)); } catch (err) {}
+        }
+      }
+      return jsonOut({ ok: true, patients: patients });
+    }
+
+    if (action === "archive") {
+      const sh = ensureArchiveSheet(ss);
+      const patients = Array.isArray(body.patients) ? body.patients : [];
+      const ts = new Date().toISOString();
+      sh.appendRow([ts, patients.length, body.summary || "", JSON.stringify(patients)]);
+      return jsonOut({ ok: true, archivedAt: ts, count: patients.length });
+    }
+
+    return jsonOut({ ok: false, error: "إجراء غير معروف" });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  }
+}
+
+function doGet() {
+  return jsonOut({ ok: true, service: "ER-Flow Command API Ready" });
+}
+
+function ensureSheets(ss) {
+  ensureActiveSheet(ss);
+  ensureArchiveSheet(ss);
+}
+
+function ensureActiveSheet(ss) {
+  let sh = ss.getSheetByName(ACTIVE_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(ACTIVE_SHEET);
+    sh.appendRow(["ID", "Bed", "AgeSex", "Status", "Complaint", "NEWS2", "qSOFA", "LastVitals", "UpdatedAt", "RawJSON"]);
+  }
+  return sh;
+}
+
+function ensureArchiveSheet(ss) {
+  let sh = ss.getSheetByName(ARCHIVE_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(ARCHIVE_SHEET);
+    sh.appendRow(["ArchivedAt", "PatientCount", "ShiftSummary", "RawJSON"]);
+  }
+  return sh;
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}`;
+
+// ===================== STATE =====================
+const STORAGE_KEY = "er_flow_patients_v2";
+const CLOUD_KEY = "er_flow_cloud_v2";
+const THEME_KEY = "er_flow_theme_v2";
+
+let patients = [];
+let currentFilter = "all";
+let selectedPatientId = null;
+let autoSyncTimer = null;
+let cloudConfig = { url: "", pin: "", auto: false };
+
+const STATUS_META = {
+  red:    { label: "أحمر (حرج)", order: 1, defaultMin: 15 },
+  yellow: { label: "أصفر (متوسط)", order: 2, defaultMin: 30 },
+  green:  { label: "أخضر (متحسن)", order: 3, defaultMin: 60 },
+  gray:   { label: "رمادي (مستقر)", order: 4, defaultMin: 90 }
+};
+
+// ===================== SCORING ENGINE =====================
+function calcScores(v) {
+  const rr = Number(v.rr);
+  const spo2 = Number(v.spo2);
+  const sbp = Number(v.sbp);
+  const hr = Number(v.hr);
+  const temp = Number(v.temp);
+  const avpu = v.avpu || "A";
+  const onO2 = v.o2 === "yes";
+
+  let news2 = 0;
+  let hasRedSingle = false;
+
+  // RR
+  if (rr) {
+    let p = 0;
+    if (rr <= 8 || rr >= 25) p = 3;
+    else if (rr >= 21) p = 2;
+    else if (rr <= 11) p = 1;
+    news2 += p; if (p === 3) hasRedSingle = true;
+  }
+  // SpO2 (Scale 1)
+  if (spo2) {
+    let p = 0;
+    if (spo2 <= 91) p = 3;
+    else if (spo2 <= 93) p = 2;
+    else if (spo2 <= 95) p = 1;
+    news2 += p; if (p === 3) hasRedSingle = true;
+  }
+  // Supplemental O2
+  if (onO2) news2 += 2;
+  // SBP
+  if (sbp) {
+    let p = 0;
+    if (sbp <= 90 || sbp >= 220) p = 3;
+    else if (sbp <= 100) p = 2;
+    else if (sbp <= 110) p = 1;
+    news2 += p; if (p === 3) hasRedSingle = true;
+  }
+  // HR
+  if (hr) {
+    let p = 0;
+    if (hr <= 40 || hr >= 131) p = 3;
+    else if (hr >= 111) p = 2;
+    else if (hr <= 50 || hr >= 91) p = 1;
+    news2 += p; if (p === 3) hasRedSingle = true;
+  }
+  // Consciousness
+  if (avpu !== "A") { news2 += 3; hasRedSingle = true; }
+  // Temp
+  if (temp) {
+    let p = 0;
+    if (temp <= 35.0) p = 3;
+    else if (temp >= 39.1) p = 2;
+    else if (temp <= 36.0 || temp >= 38.1) p = 1;
+    news2 += p; if (p === 3) hasRedSingle = true;
+  }
+
+  // qSOFA
+  let qsofa = 0;
+  if (rr >= 22) qsofa++;
+  if (sbp && sbp <= 100) qsofa++;
+  if (avpu !== "A") qsofa++;
+
+  // Alerts
+  const alerts = [];
+  if (spo2 && spo2 < 92) alerts.push({ text: "⚠️ نقص أكسجة (Hypoxia)", level: "red" });
+  if (sbp && sbp < 90) alerts.push({ text: "⚠️ هبوط ضغط (Hypotension)", level: "red" });
+  if (hr && hr >= 130) alerts.push({ text: "⚠️ تسارع نبض شديد", level: "red" });
+  if (qsofa >= 2) alerts.push({ text: "🚨 اشتباه Sepsis (qSOFA ≥ 2)", level: "red" });
+  if (avpu !== "A") alerts.push({ text: "⚠️ تغير مستوى الوعي", level: "red" });
+  if (v.rbs && Number(v.rbs) < 70) alerts.push({ text: "🚨 هبوط سكر حاد!", level: "red" });
+  if (v.rbs && Number(v.rbs) >= 350) alerts.push({ text: "⚠️ ارتفاع سكر شديد (افحص Ketones)", level: "yellow" });
+
+  return { news2, qsofa, hasRedSingle, alerts };
+}
+
+function getLatestVitals(p) {
+  if (!p.vitalsHistory || !p.vitalsHistory.length) return null;
+  return p.vitalsHistory[p.vitalsHistory.length - 1];
+}
+
+function getRemainingMinutes(p) {
+  const lv = getLatestVitals(p);
+  const lastTime = lv ? lv.ts : p.createdAt;
+  const interval = Number(p.intervalMin) || STATUS_META[p.status].defaultMin;
+  const elapsed = Math.floor((Date.now() - lastTime) / 60000);
+  return interval - elapsed;
+}
+
+// ===================== DEMO DATA =====================
+function getDemoPatients() {
+  const now = Date.now();
+  const v1a = { ts: now - 42 * 60000, sbp: 88, dbp: 54, hr: 122, rr: 26, spo2: 90, temp: 38.9, o2: "yes", avpu: "C", rbs: 165 };
+  Object.assign(v1a, calcScores(v1a));
+
+  const v2a = { ts: now - 65 * 60000, sbp: 158, dbp: 94, hr: 108, rr: 22, spo2: 95, temp: 36.8, o2: "no", avpu: "A", rbs: 190 };
+  Object.assign(v2a, calcScores(v2a));
+  const v2b = { ts: now - 14 * 60000, sbp: 132, dbp: 82, hr: 84, rr: 17, spo2: 98, temp: 36.9, o2: "no", avpu: "A", rbs: "" };
+  Object.assign(v2b, calcScores(v2b));
+
+  const v3a = { ts: now - 38 * 60000, sbp: 118, dbp: 76, hr: 102, rr: 20, spo2: 97, temp: 38.2, o2: "no", avpu: "A", rbs: "" };
+  Object.assign(v3a, calcScores(v3a));
+
+  const v4a = { ts: now - 25 * 60000, sbp: 124, dbp: 78, hr: 78, rr: 16, spo2: 99, temp: 36.7, o2: "no", avpu: "A", rbs: "" };
+  Object.assign(v4a, calcScores(v4a));
+
+  return [
+    {
+      id: "demo-1", bed: "Resus 1", age: 68, sex: "M", status: "red",
+      complaint: "fever_sepsis", intervalMin: 15, createdAt: now - 45 * 60000,
+      notes: "حالة تجريبية: DM/HTN، حرارة منذ يومين مع تشوش وهبوط ضغط.",
+      vitalsHistory: [v1a],
+      checkedItems: ["البحث عن البؤرة: تنفسي، بولي، هضمي، جلدي، عصبي، قساطر"],
+      tasks: [
+        { id: "t1", text: "سحب 2x Blood Cultures + Lactate", done: true },
+        { id: "t2", text: "إعطاء مضاد حيوي وريدي خلال ساعة", done: false },
+        { id: "t3", text: "إعادة تقييم الضغط بعد 1L Normal Saline", done: false }
+      ]
+    },
+    {
+      id: "demo-2", bed: "Bed 4", age: 54, sex: "M", status: "yellow",
+      complaint: "chest_pain", intervalMin: 30, createdAt: now - 70 * 60000,
+      notes: "حالة تجريبية: ألم صدر ضاغط خف بعد النيتروجليسرين، بانتظار Troponin الثاني.",
+      vitalsHistory: [v2a, v2b],
+      checkedItems: ["SOCRATES للألم (البداية، المكان، الإشعاع، الشدة، المدة)"],
+      tasks: [
+        { id: "t4", text: "ECG 12-Lead فوري", done: true },
+        { id: "t5", text: "مراجعة Troponin الثاني بعد ساعتين", done: false }
+      ]
+    },
+    {
+      id: "demo-3", bed: "Obs 2", age: 29, sex: "F", status: "green",
+      complaint: "abd_pain", intervalMin: 60, createdAt: now - 80 * 60000,
+      notes: "حالة تجريبية: ألم أسفل البطن الأيمن تحسن بعد المسكنات والسوائل، الحمل سلبي.",
+      vitalsHistory: [v3a],
+      checkedItems: [],
+      tasks: [
+        { id: "t6", text: "Urine Pregnancy Test", done: true },
+        { id: "t7", text: "مراجعة نتيجة U/S Abdomen", done: false }
+      ]
+    },
+    {
+      id: "demo-4", bed: "Wait 3", age: 36, sex: "M", status: "gray",
+      complaint: "renal_colic", intervalMin: 90, createdAt: now - 30 * 60000,
+      notes: "حالة تجريبية: مغص كلوي أيسر مستقر، تلقى مسكن وبانتظار تحليل البول.",
+      vitalsHistory: [v4a],
+      checkedItems: [],
+      tasks: [
+        { id: "t8", text: "متابعة Urinalysis + Creatinine", done: false }
+      ]
+    }
+  ];
+}
+
+// ===================== INIT & STORAGE =====================
+function init() {
+  populateComplaintSelects();
+  document.getElementById("gasCode").textContent = GAS_CODE_TEMPLATE;
+
+  // Theme
+  if (localStorage.getItem(THEME_KEY) === "dark") {
+    document.body.classList.add("dark");
+    document.getElementById("darkBtn").textContent = "☀️";
+  }
+
+  // Cloud config
+  try {
+    const savedCloud = JSON.parse(localStorage.getItem(CLOUD_KEY) || "null");
+    if (savedCloud) cloudConfig = savedCloud;
+  } catch (e) {}
+  updateSyncBadge(cloudConfig.url && cloudConfig.pin ? "connected" : "idle",
+                  cloudConfig.url && cloudConfig.pin ? "مربوط بالسحابة" : "غير مربوط");
+
+  // Patients
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    patients = Array.isArray(saved) ? saved : getDemoPatients();
+  } catch (e) {
+    patients = getDemoPatients();
+  }
+
+  renderBoard();
+  setInterval(renderBoard, 30000); // Update reassessment timers every 30s
+}
+
+function persistLocal(triggerCloud = true) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(patients));
+  if (triggerCloud && cloudConfig.auto && cloudConfig.url && cloudConfig.pin) {
+    clearTimeout(autoSyncTimer);
+    updateSyncBadge("syncing", "جاري المزامنة...");
+    autoSyncTimer = setTimeout(() => cloudPush(true), 2500);
+  }
+}
+
+function populateComplaintSelects() {
+  const opts = Object.entries(CLINICAL_GUIDES)
+    .map(([k, v]) => `<option value="${k}">${v.name}</option>`).join("");
+  document.getElementById("fComplaint").innerHTML = opts;
+  document.getElementById("dComplaintSelect").innerHTML = opts;
+}
+
+// ===================== RENDER BOARD =====================
+function renderBoard() {
+  const counts = { all: patients.length, red: 0, yellow: 0, green: 0, gray: 0 };
+  patients.forEach(p => { if (counts[p.status] !== undefined) counts[p.status]++; });
+
+  document.getElementById("statsGrid").innerHTML = `
+    <div class="stat-pill ${currentFilter==='all'?'active':''}" onclick="setFilter('all')">
+      <div class="num">${counts.all}</div><div class="lbl">الكل</div>
+    </div>
+    <div class="stat-pill s-red ${currentFilter==='red'?'active':''}" onclick="setFilter('red')">
+      <div class="num">${counts.red}</div><div class="lbl">🔴 حرج</div>
+    </div>
+    <div class="stat-pill s-yellow ${currentFilter==='yellow'?'active':''}" onclick="setFilter('yellow')">
+      <div class="num">${counts.yellow}</div><div class="lbl">🟡 متوسط</div>
+    </div>
+    <div class="stat-pill s-green ${currentFilter==='green'?'active':''}" onclick="setFilter('green')">
+      <div class="num">${counts.green}</div><div class="lbl">🟢 متحسن</div>
+    </div>
+    <div class="stat-pill s-gray ${currentFilter==='gray'?'active':''}" onclick="setFilter('gray')">
+      <div class="num">${counts.gray}</div><div class="lbl">⚪ منتظر</div>
+    </div>
+  `;
+
+  // Sort: Status priority -> Overdue -> Highest NEWS2
+  const sorted = [...patients].sort((a, b) => {
+    const oa = STATUS_META[a.status]?.order || 9;
+    const ob = STATUS_META[b.status]?.order || 9;
+    if (oa !== ob) return oa - ob;
+    const ra = getRemainingMinutes(a);
+    const rb = getRemainingMinutes(b);
+    if ((ra <= 0) !== (rb <= 0)) return ra <= 0 ? -1 : 1;
+    const na = getLatestVitals(a)?.news2 || 0;
+    const nb = getLatestVitals(b)?.news2 || 0;
+    return nb - na;
+  });
+
+  renderNBA(sorted);
+
+  const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+  const filtered = sorted.filter(p => {
+    if (currentFilter !== "all" && p.status !== currentFilter) return false;
+    if (!q) return true;
+    const compName = (CLINICAL_GUIDES[p.complaint]?.name || "").toLowerCase();
+    return (p.bed || "").toLowerCase().includes(q) ||
+           compName.includes(q) ||
+           (p.notes || "").toLowerCase().includes(q);
+  });
+
+  const grid = document.getElementById("patientsGrid");
+  if (!filtered.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">
+      <div style="font-size:30px;margin-bottom:6px;">🩺</div>
+      <b>لا توجد حالات في هذا التصنيف حالياً</b><br/>
+      <small>اضغط على «+ مريض جديد» للبدء في متابعة مرضى المناوبة.</small>
+    </div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(p => renderCard(p)).join("");
+}
+
+function renderNBA(sorted) {
+  const banner = document.getElementById("nbaBanner");
+  const title = document.getElementById("nbaTitle");
+  const sub = document.getElementById("nbaSub");
+  const btn = document.getElementById("nbaBtn");
+
+  if (!sorted.length) {
+    banner.classList.add("calm");
+    title.textContent = "القسم هادئ حالياً — لا توجد حالات نشطة";
+    sub.textContent = "يمكنك إضافة مريض جديد أو جلب الحالات من Google Sheets.";
+    btn.style.display = "none";
+    return;
+  }
+
+  // Pick top urgent: Red or overdue or highest NEWS2
+  let top = sorted.find(p => p.status === "red" && getRemainingMinutes(p) <= 0) ||
+            sorted.find(p => p.status === "red") ||
+            sorted.find(p => getRemainingMinutes(p) <= 0) ||
+            sorted[0];
+
+  const rem = getRemainingMinutes(top);
+  const lv = getLatestVitals(top);
+  const nextTask = (top.tasks || []).find(t => !t.done);
+  const compName = CLINICAL_GUIDES[top.complaint]?.name || top.complaint;
+
+  const isUrgent = top.status === "red" || rem <= 0 || (lv && lv.news2 >= 5);
+  banner.classList.toggle("calm", !isUrgent);
+
+  title.textContent = `${top.bed} (${top.sex}/${top.age || "?"}) — ${compName}`;
+  const reasons = [];
+  if (rem <= 0) reasons.push(`⏰ متأخر عن إعادة التقييم بـ ${Math.abs(rem)} د`);
+  if (lv && lv.news2 >= 5) reasons.push(`NEWS2 = ${lv.news2}`);
+  if (lv && lv.qsofa >= 2) reasons.push(`qSOFA = ${lv.qsofa}`);
+  if (nextTask) reasons.push(`المهمة التالية: ${nextTask.text}`);
+  else reasons.push("راجع العلامات الحيوية وخطة التصرف (Disposition)");
+
+  sub.textContent = reasons.join(" • ");
+  btn.style.display = "inline-flex";
+  btn.onclick = () => openDetailModal(top.id);
+}
+
+function renderCard(p) {
+  const lv = getLatestVitals(p);
+  const rem = getRemainingMinutes(p);
+  const compName = CLINICAL_GUIDES[p.complaint]?.name || p.complaint;
+  const pendingTasks = (p.tasks || []).filter(t => !t.done);
+
+  // Smart color suggestion
+  let suggestionHtml = "";
+  if (lv) {
+    if ((lv.news2 >= 7 || lv.qsofa >= 2 || lv.hasRedSingle) && p.status !== "red") {
+      suggestionHtml = `<div class="suggestion-box upgrade">
+        <span>🔺 المؤشرات حرجة (NEWS2: ${lv.news2}) — يُنصح بالترقية للأحمر</span>
+        <button class="btn btn-sm btn-danger" onclick="setStatus('${p.id}','red')">ترقية</button>
+      </div>`;
+    } else if (p.status === "red" && lv.news2 <= 2 && lv.qsofa === 0 && !lv.hasRedSingle && p.vitalsHistory.length >= 2) {
+      suggestionHtml = `<div class="suggestion-box downgrade">
+        <span>📉 العلامات تحسنت (NEWS2: ${lv.news2}) — هل تنقله للأخضر؟</span>
+        <button class="btn btn-sm btn-success" onclick="setStatus('${p.id}','green')">للأخضر</button>
+      </div>`;
+    }
+  }
+
+  const abnBp = lv && (lv.sbp < 90 || lv.sbp >= 180) ? "abn" : "";
+  const abnHr = lv && (lv.hr >= 120 || lv.hr <= 50) ? "abn" : (lv && lv.hr >= 100 ? "warn" : "");
+  const abnSp = lv && lv.spo2 < 92 ? "abn" : (lv && lv.spo2 < 95 ? "warn" : "");
+  const abnRr = lv && (lv.rr >= 22 || lv.rr <= 10) ? "abn" : "";
+  const abnTp = lv && (lv.temp >= 38.3 || lv.temp <= 35.5) ? "warn" : "";
+
+  const newsChipClass = !lv ? "" : (lv.news2 >= 7 || lv.hasRedSingle ? "red" : (lv.news2 >= 5 ? "yellow" : "green"));
+  const timerHtml = rem <= 0
+    ? `<span class="timer-pill overdue">⏰ متأخر ${Math.abs(rem)} د</span>`
+    : `<span class="timer-pill">⏱ إعادة تقييم بعد ${rem} د</span>`;
+
+  return `
+  <article class="card t-${p.status}">
+    <div class="card-head">
+      <div>
+        <div class="bed-badge">
+          <span>${escapeHtml(p.bed)}</span>
+          <span style="font-size:12.5px;color:var(--text-muted);font-weight:700;">(${escapeHtml(p.sex)}/${escapeHtml(String(p.age || "?"))})</span>
+        </div>
+        <div class="complaint-tag">${escapeHtml(compName)}</div>
+      </div>
+      <div class="status-switcher" title="تغيير لون الحالة بضغطة زر">
+        <button class="st-dot c-red ${p.status==='red'?'active':''}" onclick="setStatus('${p.id}','red')" title="أحمر - حرج"></button>
+        <button class="st-dot c-yellow ${p.status==='yellow'?'active':''}" onclick="setStatus('${p.id}','yellow')" title="أصفر - متوسط"></button>
+        <button class="st-dot c-green ${p.status==='green'?'active':''}" onclick="setStatus('${p.id}','green')" title="أخضر - متحسن"></button>
+        <button class="st-dot c-gray ${p.status==='gray'?'active':''}" onclick="setStatus('${p.id}','gray')" title="رمادي - مستقر"></button>
+      </div>
+    </div>
+
+    ${lv ? `
+    <div class="vitals-strip">
+      <div class="v-box ${abnBp}"><div class="v-lbl">BP</div><div class="v-val">${lv.sbp||"-"}/${lv.dbp||"-"}</div></div>
+      <div class="v-box ${abnHr}"><div class="v-lbl">HR</div><div class="v-val">${lv.hr||"-"}</div></div>
+      <div class="v-box ${abnSp}"><div class="v-lbl">SpO2</div><div class="v-val">${lv.spo2||"-"}%${lv.o2==='yes'?' O2':''}</div></div>
+      <div class="v-box ${abnRr}"><div class="v-lbl">RR</div><div class="v-val">${lv.rr||"-"}</div></div>
+      <div class="v-box ${abnTp}"><div class="v-lbl">Temp</div><div class="v-val">${lv.temp||"-"}°</div></div>
+      <div class="v-box ${lv.avpu!=='A'?'abn':''}"><div class="v-lbl">AVPU</div><div class="v-val">${lv.avpu||"A"}</div></div>
+    </div>
+    <div class="chips-row">
+      <span class="chip ${newsChipClass}">NEWS2: ${lv.news2}</span>
+      <span class="chip ${lv.qsofa>=2?'red':''}">qSOFA: ${lv.qsofa}</span>
+      ${(lv.alerts || []).slice(0, 2).map(a => `<span class="chip ${a.level}">${a.text}</span>`).join("")}
+    </div>` : `<div style="font-size:12px;color:var(--text-muted);">لم تُسجل علامات حيوية بعد</div>`}
+
+    ${suggestionHtml}
+
+    <div class="tasks-preview">
+      <span>📌 ${pendingTasks.length ? `مهام معلقة (${pendingTasks.length}): <b>${escapeHtml(pendingTasks[0].text)}</b>` : "لا توجد مهام معلقة"}</span>
+      ${timerHtml}
+    </div>
+
+    <div class="card-footer">
+      <button class="btn btn-primary btn-sm" onclick="openDetailModal('${p.id}','tabVitals')">📊 تقييم وعلامات</button>
+      <button class="btn btn-sm" onclick="openDetailModal('${p.id}','tabGuide')">🧠 دليل الفحص</button>
+      <button class="btn btn-sm" onclick="openDetailModal('${p.id}','tabSbar')">📋 SBAR</button>
+    </div>
+  </article>`;
+}
+
+// ===================== ACTIONS =====================
+function setFilter(f) {
+  currentFilter = f;
+  renderBoard();
+}
+
+function setStatus(id, newStatus) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  p.status = newStatus;
+  p.intervalMin = STATUS_META[newStatus].defaultMin;
+  persistLocal();
+  renderBoard();
+  showToast(`تم نقل ${p.bed} إلى ${STATUS_META[newStatus].label}`);
+}
+
+function openAddModal() {
+  document.getElementById("editPatientId").value = "";
+  document.getElementById("addModalTitle").textContent = "➕ إضافة مريض جديد";
+  ["fBed","fAge","fSbp","fDbp","fHr","fRr","fSpo2","fTemp","fRbs","fNotes"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("fSex").value = "M";
+  document.getElementById("fStatus").value = "yellow";
+  document.getElementById("fO2").value = "no";
+  document.getElementById("fAvpu").value = "A";
+  document.getElementById("fInterval").value = "30";
+  openModal("addModal");
+}
+
+function saveNewPatient() {
+  const bed = document.getElementById("fBed").value.trim();
+  if (!bed) { showToast("يرجى إدخال رقم السرير أو رمز الحالة"); return; }
+
+  const v = {
+    ts: Date.now(),
+    sbp: document.getElementById("fSbp").value,
+    dbp: document.getElementById("fDbp").value,
+    hr: document.getElementById("fHr").value,
+    rr: document.getElementById("fRr").value,
+    spo2: document.getElementById("fSpo2").value,
+    temp: document.getElementById("fTemp").value,
+    o2: document.getElementById("fO2").value,
+    avpu: document.getElementById("fAvpu").value,
+    rbs: document.getElementById("fRbs").value
+  };
+  const hasVitals = v.sbp || v.hr || v.rr || v.spo2 || v.temp;
+  if (hasVitals) Object.assign(v, calcScores(v));
+
+  let status = document.getElementById("fStatus").value;
+  if (hasVitals && (v.news2 >= 7 || v.qsofa >= 2) && status !== "red") {
+    status = "red";
+    showToast("تم تصنيف الحالة تلقائياً للأحمر لارتفاع NEWS2/qSOFA");
+  }
+
+  const newP = {
+    id: "p-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+    bed,
+    age: document.getElementById("fAge").value,
+    sex: document.getElementById("fSex").value,
+    status,
+    complaint: document.getElementById("fComplaint").value,
+    intervalMin: Number(document.getElementById("fInterval").value) || STATUS_META[status].defaultMin,
+    createdAt: Date.now(),
+    notes: document.getElementById("fNotes").value.trim(),
+    vitalsHistory: hasVitals ? [v] : [],
+    checkedItems: [],
+    tasks: []
+  };
+
+  patients.unshift(newP);
+  persistLocal();
+  renderBoard();
+  closeModal("addModal");
+  showToast(`تمت إضافة ${bed}`);
+}
+
+// ===================== PATIENT DETAIL MODAL =====================
+function openDetailModal(id, initialTab = "tabVitals") {
+  selectedPatientId = id;
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+
+  document.getElementById("dTitle").textContent = `${p.bed} (${p.sex}/${p.age || "?"}) — ${STATUS_META[p.status].label}`;
+  document.getElementById("dSub").textContent = CLINICAL_GUIDES[p.complaint]?.name || p.complaint;
+  document.getElementById("dNotes").value = p.notes || "";
+  document.getElementById("dComplaintSelect").value = p.complaint;
+
+  // Pre-fill new vitals with last reading for fast update
+  const lv = getLatestVitals(p);
+  document.getElementById("nvSbp").value = lv?.sbp || "";
+  document.getElementById("nvDbp").value = lv?.dbp || "";
+  document.getElementById("nvHr").value = lv?.hr || "";
+  document.getElementById("nvRr").value = lv?.rr || "";
+  document.getElementById("nvSpo2").value = lv?.spo2 || "";
+  document.getElementById("nvTemp").value = lv?.temp || "";
+  document.getElementById("nvO2").value = lv?.o2 || "no";
+  document.getElementById("nvAvpu").value = lv?.avpu || "A";
+  document.getElementById("nvRbs").value = lv?.rbs || "";
+
+  renderDetailVitals(p);
+  renderDetailGuide(p);
+  renderDetailTasks(p);
+  renderDetailSbar(p);
+
+  // Activate requested tab
+  const tabBtns = document.querySelectorAll("#detailModal .tab-btn");
+  const mapIdx = { tabVitals: 0, tabGuide: 1, tabTasks: 2, tabSbar: 3 };
+  switchTab(initialTab, tabBtns[mapIdx[initialTab] || 0]);
+
+  openModal("detailModal");
+}
+
+function renderDetailVitals(p) {
+  const lv = getLatestVitals(p);
+  const alertsEl = document.getElementById("dAlerts");
+  if (lv) {
+    alertsEl.innerHTML = `
+      <span class="chip ${lv.news2>=7?'red':(lv.news2>=5?'yellow':'green')}">NEWS2: ${lv.news2}</span>
+      <span class="chip ${lv.qsofa>=2?'red':''}">qSOFA: ${lv.qsofa}</span>
+      ${(lv.alerts || []).map(a => `<span class="chip ${a.level}">${a.text}</span>`).join("")}
+    `;
+  } else {
+    alertsEl.innerHTML = "";
+  }
+
+  const tbody = document.getElementById("vitalsHistoryBody");
+  if (!p.vitalsHistory.length) {
+    tbody.innerHTML = `<tr><td colspan="9" style="color:var(--text-muted);">لا توجد قراءات مسجلة</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = [...p.vitalsHistory].reverse().map(v => {
+    const t = new Date(v.ts).toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" });
+    return `<tr>
+      <td>${t}</td>
+      <td dir="ltr">${v.sbp||"-"}/${v.dbp||"-"}</td>
+      <td>${v.hr||"-"}</td>
+      <td>${v.rr||"-"}</td>
+      <td>${v.spo2||"-"}% ${v.o2==="yes"?"(O2)":""}</td>
+      <td>${v.temp||"-"}°</td>
+      <td>${v.avpu||"A"}</td>
+      <td><b>${v.news2}</b></td>
+      <td><b>${v.qsofa}</b></td>
+    </tr>`;
+  }).join("");
+}
+
+function addVitalReading() {
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p) return;
+
+  const v = {
+    ts: Date.now(),
+    sbp: document.getElementById("nvSbp").value,
+    dbp: document.getElementById("nvDbp").value,
+    hr: document.getElementById("nvHr").value,
+    rr: document.getElementById("nvRr").value,
+    spo2: document.getElementById("nvSpo2").value,
+    temp: document.getElementById("nvTemp").value,
+    o2: document.getElementById("nvO2").value,
+    avpu: document.getElementById("nvAvpu").value,
+    rbs: document.getElementById("nvRbs").value
+  };
+  if (!v.sbp && !v.hr && !v.rr && !v.spo2 && !v.temp) {
+    showToast("أدخل قراءة واحدة على الأقل"); return;
+  }
+  Object.assign(v, calcScores(v));
+  p.vitalsHistory.push(v);
+  persistLocal();
+  renderDetailVitals(p);
+  renderDetailSbar(p);
+  renderBoard();
+  showToast("تم تسجيل العلامات الحيوية وتصفير مؤقت إعادة التقييم");
+}
+
+function renderDetailGuide(p) {
+  const g = CLINICAL_GUIDES[p.complaint];
+  if (!g) return;
+  const checked = new Set(p.checkedItems || []);
+
+  const makeCheckList = (arr) => arr.map(item => `
+    <label class="check-item">
+      <input type="checkbox" ${checked.has(item) ? "checked" : ""} onchange="toggleGuideCheck('${escapeAttr(item)}')" />
+      <span>${escapeHtml(item)}</span>
+    </label>
+  `).join("");
+
+  document.getElementById("guideContainer").innerHTML = `
+    <div class="guide-section redflags">
+      <h4>🚨 علامات الخطر (Red Flags — لا تفوّتها)</h4>
+      <div class="check-list">${makeCheckList(g.redFlags)}</div>
+    </div>
+    <div class="guide-section">
+      <h4>🗣️ أسئلة التاريخ المرضي المقترحة (Focused History)</h4>
+      <div class="check-list">${makeCheckList(g.history)}</div>
+    </div>
+    <div class="guide-section">
+      <h4>🩺 الفحص السريري المركّز (Focused Examination)</h4>
+      <div class="check-list">${makeCheckList(g.exam)}</div>
+    </div>
+    <div class="guide-section">
+      <h4>🧩 التشخيصات التفريقية الأهم (Differential Diagnosis)</h4>
+      <div class="ddx-wrap">${g.ddx.map(d => `<span class="chip">${escapeHtml(d)}</span>`).join("")}</div>
+    </div>
+    <div class="guide-section">
+      <h4>⚡ طلبات طوارئ سريعة (اضغط لإضافتها لقائمة المهام)</h4>
+      <div class="orders-wrap">
+        ${g.orders.map(o => `<button class="order-btn" onclick="quickAddOrder('${escapeAttr(o)}')">+ ${escapeHtml(o)}</button>`).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function toggleGuideCheck(item) {
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p) return;
+  p.checkedItems = p.checkedItems || [];
+  const idx = p.checkedItems.indexOf(item);
+  if (idx >= 0) p.checkedItems.splice(idx, 1);
+  else p.checkedItems.push(item);
+  persistLocal();
+  renderDetailSbar(p);
+}
+
+function quickAddOrder(orderText) {
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p) return;
+  p.tasks = p.tasks || [];
+  if (p.tasks.some(t => t.text === orderText)) {
+    showToast("هذا الطلب موجود بالفعل في المهام"); return;
+  }
+  p.tasks.push({ id: "t-" + Date.now() + Math.random(), text: orderText, done: false });
+  persistLocal();
+  renderDetailTasks(p);
+  renderDetailSbar(p);
+  renderBoard();
+  showToast(`أُضيف للمهام: ${orderText}`);
+}
+
+function changeCurrentComplaint(newKey) {
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p) return;
+  p.complaint = newKey;
+  document.getElementById("dSub").textContent = CLINICAL_GUIDES[newKey]?.name || newKey;
+  persistLocal();
+  renderDetailGuide(p);
+  renderDetailSbar(p);
+  renderBoard();
+}
+
+function renderDetailTasks(p) {
+  const cont = document.getElementById("tasksContainer");
+  if (!p.tasks || !p.tasks.length) {
+    cont.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:18px;font-size:13px;">لا توجد مهام بعد — أضف مهمة يدوياً أو من طلبات الطوارئ السريعة في دليل الفحص.</div>`;
+    return;
+  }
+  cont.innerHTML = p.tasks.map((t, i) => `
+    <div class="task-row ${t.done ? 'done' : ''}">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;">
+        <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTask(${i})" style="width:16px;height:16px;" />
+        <span>${escapeHtml(t.text)}</span>
+      </label>
+      <button class="btn btn-sm" onclick="removeTask(${i})">🗑</button>
+    </div>
+  `).join("");
+}
+
+function addTaskToCurrent() {
+  const inp = document.getElementById("newTaskInput");
+  const txt = inp.value.trim();
+  if (!txt) return;
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p) return;
+  p.tasks = p.tasks || [];
+  p.tasks.push({ id: "t-" + Date.now(), text: txt, done: false });
+  inp.value = "";
+  persistLocal();
+  renderDetailTasks(p);
+  renderDetailSbar(p);
+  renderBoard();
+}
+
+function toggleTask(index) {
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p || !p.tasks[index]) return;
+  p.tasks[index].done = !p.tasks[index].done;
+  persistLocal();
+  renderDetailTasks(p);
+  renderDetailSbar(p);
+  renderBoard();
+}
+
+function removeTask(index) {
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p) return;
+  p.tasks.splice(index, 1);
+  persistLocal();
+  renderDetailTasks(p);
+  renderDetailSbar(p);
+  renderBoard();
+}
+
+function updateCurrentNotes(val) {
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p) return;
+  p.notes = val;
+  persistLocal();
+  renderDetailSbar(p);
+}
+
+function buildSbarText(p) {
+  const g = CLINICAL_GUIDES[p.complaint];
+  const lv = getLatestVitals(p);
+  const vLine = lv
+    ? `BP: ${lv.sbp||"-"}/${lv.dbp||"-"} | HR: ${lv.hr||"-"} | RR: ${lv.rr||"-"} | SpO2: ${lv.spo2||"-"}% (${lv.o2==="yes"?"On O2":"RA"}) | Temp: ${lv.temp||"-"}°C | AVPU: ${lv.avpu||"A"}${lv.rbs ? " | RBS: "+lv.rbs : ""} | NEWS2: ${lv.news2} | qSOFA: ${lv.qsofa}`
+    : "لم تُسجل علامات حيوية";
+
+  const doneTasks = (p.tasks || []).filter(t => t.done).map(t => "- " + t.text).join("\n") || "- لا يوجد";
+  const pendingTasks = (p.tasks || []).filter(t => !t.done).map(t => "- " + t.text).join("\n") || "- لا يوجد";
+  const findings = (p.checkedItems || []).length ? p.checkedItems.map(x => "• " + x).join("\n") : "• لم يتم التأشير على علامات محددة";
+
+  return `=== ملخص تسليم حالة (SBAR) ===
+[S] Situation (الوضع الحالي):
+السرير: ${p.bed} (${p.sex}/${p.age || "?"}) | الأولوية: ${STATUS_META[p.status].label}
+الشكوى الرئيسية: ${g ? g.name : p.complaint}
+
+[B] Background (الخلفية والملاحظات):
+${p.notes || "لا توجد ملاحظات إضافية."}
+
+[A] Assessment (التقييم وآخر العلامات الحيوية):
+${vLine}
+العناصر المؤشّر عليها (History/Exam/Red Flags):
+${findings}
+
+[R] Recommendation (ما أُنجز والمطلوب متابعته):
+أُنجز:
+${doneTasks}
+معلّق / مطلوب متابعته:
+${pendingTasks}`;
+}
+
+function renderDetailSbar(p) {
+  document.getElementById("sbarOutput").value = buildSbarText(p);
+}
+
+function deleteCurrentPatient() {
+  const p = patients.find(x => x.id === selectedPatientId);
+  if (!p) return;
+  if (!confirm(`هل تريد حذف/إخراج الحالة ${p.bed} من اللوحة؟`)) return;
+  patients = patients.filter(x => x.id !== selectedPatientId);
+  persistLocal();
+  closeModal("detailModal");
+  renderBoard();
+  showToast(`تمت إزالة ${p.bed}`);
+}
+
+function exportShiftReport() {
+  const nowStr = new Date().toLocaleString("ar-SA");
+  const header = `تقرير تسليم مناوبة الطوارئ — ${nowStr}\nإجمالي الحالات: ${patients.length}\n${"=".repeat(36)}\n\n`;
+  const body = patients.length
+    ? patients.map(p => buildSbarText(p)).join("\n\n" + "-".repeat(36) + "\n\n")
+    : "لا توجد حالات نشطة حالياً.";
+  document.getElementById("shiftReportText").value = header + body;
+  openModal("reportModal");
+}
+
+function clearDemoOrReset() {
+  if (!confirm("هل تريد مسح جميع الحالات الحالية والبدء بمناوبة فارغة جديدة؟ (يُنصح بأرشفة المناوبة أو تصدير JSON أولاً)")) return;
+  patients = [];
+  persistLocal();
+  renderBoard();
+  showToast("تم تفريغ اللوحة لبدء مناوبة جديدة");
+}
+
+// ===================== CLOUD SYNC (GOOGLE SHEETS) =====================
+function openCloudModal() {
+  document.getElementById("cUrl").value = cloudConfig.url || "";
+  document.getElementById("cPin").value = cloudConfig.pin || "";
+  document.getElementById("cAuto").checked = !!cloudConfig.auto;
+  document.getElementById("cloudStatusMsg").textContent = "";
+  openModal("cloudModal");
+}
+
+function updateSyncBadge(state, text) {
+  const b = document.getElementById("syncBadge");
+  b.className = "sync-badge " + (state === "idle" ? "" : state);
+  document.getElementById("syncText").textContent = text;
+}
+
+function readCloudInputs() {
+  cloudConfig = {
+    url: document.getElementById("cUrl").value.trim(),
+    pin: document.getElementById("cPin").value.trim(),
+    auto: document.getElementById("cAuto").checked
+  };
+  localStorage.setItem(CLOUD_KEY, JSON.stringify(cloudConfig));
+}
+
+async function callAppsScript(payload) {
+  if (!cloudConfig.url || !cloudConfig.pin) {
+    throw new Error("أدخل رابط Web App URL والرمز السري أولاً");
+  }
+  const res = await fetch(cloudConfig.url, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ ...payload, pin: cloudConfig.pin })
+  });
+  if (!res.ok) throw new Error("خطأ في استجابة الخادم: " + res.status);
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "فشل الاتصال");
+  return data;
+}
+
+async function saveCloudConfigAndTest() {
+  readCloudInputs();
+  const msg = document.getElementById("cloudStatusMsg");
+  msg.style.color = "var(--yellow)";
+  msg.textContent = "⏳ جاري اختبار الاتصال مع Google Sheets...";
+  updateSyncBadge("syncing", "جاري الاختبار...");
+  try {
+    const data = await callAppsScript({ action: "ping" });
+    msg.style.color = "var(--green)";
+    msg.textContent = `✅ ${data.message} (${data.sheetName || "Google Sheet"})`;
+    updateSyncBadge("connected", "متصل بـ Sheets");
+    showToast("تم الاتصال بنجاح!");
+  } catch (err) {
+    msg.style.color = "var(--red)";
+    msg.textContent = "❌ " + err.message;
+    updateSyncBadge("error", "خطأ بالاتصال");
+  }
+}
+
+async function cloudPush(silent = false) {
+  if (!silent) readCloudInputs();
+  const msg = document.getElementById("cloudStatusMsg");
+  updateSyncBadge("syncing", "جاري الرفع...");
+  try {
+    const data = await callAppsScript({ action: "push", patients });
+    updateSyncBadge("connected", "تمت المزامنة ✓");
+    if (!silent) {
+      msg.style.color = "var(--green)";
+      msg.textContent = `✅ تم رفع ${data.count} حالة إلى Google Sheets بنجاح.`;
+      showToast(`تم رفع ${data.count} حالة للسحابة`);
+    }
+  } catch (err) {
+    updateSyncBadge("error", "فشل الرفع");
+    if (!silent) {
+      msg.style.color = "var(--red)";
+      msg.textContent = "❌ " + err.message;
+    }
+  }
+}
+
+async function cloudPull() {
+  readCloudInputs();
+  const msg = document.getElementById("cloudStatusMsg");
+  updateSyncBadge("syncing", "جاري الجلب...");
+  try {
+    const data = await callAppsScript({ action: "pull" });
+    patients = Array.isArray(data.patients) ? data.patients : [];
+    persistLocal(false);
+    renderBoard();
+    updateSyncBadge("connected", "تم الجلب ✓");
+    msg.style.color = "var(--green)";
+    msg.textContent = `✅ تم جلب ${patients.length} حالة من Google Sheets.`;
+    showToast(`تم جلب ${patients.length} حالة`);
+  } catch (err) {
+    updateSyncBadge("error", "فشل الجلب");
+    msg.style.color = "var(--red)";
+    msg.textContent = "❌ " + err.message;
+  }
+}
+
+async function cloudArchiveShift() {
+  readCloudInputs();
+  if (!patients.length) { showToast("لا توجد حالات لأرشفتها"); return; }
+  const msg = document.getElementById("cloudStatusMsg");
+  updateSyncBadge("syncing", "جاري الأرشفة...");
+  try {
+    const summary = patients.map(p => `${p.bed} (${p.status})`).join(" | ");
+    const data = await callAppsScript({ action: "archive", patients, summary });
+    updateSyncBadge("connected", "تمت الأرشفة ✓");
+    msg.style.color = "var(--green)";
+    msg.textContent = `✅ تمت أرشفة ${data.count} حالة في ورقة ShiftArchives.`;
+    showToast("تمت أرشفة المناوبة بنجاح");
+  } catch (err) {
+    updateSyncBadge("error", "فشل الأرشفة");
+    msg.style.color = "var(--red)";
+    msg.textContent = "❌ " + err.message;
+  }
+}
+
+// ===================== JSON BACKUP =====================
+function exportJson() {
+  const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), patients }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `er-flow-backup-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  showToast("تم تنزيل ملف النسخة الاحتياطية JSON");
+}
+
+function importJson(ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      const list = Array.isArray(parsed) ? parsed : parsed.patients;
+      if (!Array.isArray(list)) throw new Error("تنسيق الملف غير صالح");
+      patients = list;
+      persistLocal();
+      renderBoard();
+      closeModal("cloudModal");
+      showToast(`تم استيراد ${patients.length} حالة بنجاح`);
+    } catch (e) {
+      showToast("تعذر قراءة ملف JSON");
+    }
+  };
+  reader.readAsText(file);
+  ev.target.value = "";
+}
+
+// ===================== UI HELPERS =====================
+function openModal(id) { document.getElementById(id).classList.add("open"); }
+function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+function switchTab(tabId, btnEl) {
+  document.querySelectorAll("#detailModal .tab-pane").forEach(el => el.classList.remove("active"));
+  document.querySelectorAll("#detailModal .tab-btn").forEach(el => el.classList.remove("active"));
+  document.getElementById(tabId).classList.add("active");
+  if (btnEl) btnEl.classList.add("active");
+}
+
+function toggleDark() {
+  const isDark = document.body.classList.toggle("dark");
+  localStorage.setItem(THEME_KEY, isDark ? "dark" : "light");
+  document.getElementById("darkBtn").textContent = isDark ? "☀️" : "🌙";
+}
+
+function copyText(txt, okMsg = "تم النسخ") {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast(okMsg)).catch(() => fallbackCopy(txt, okMsg));
+  } else {
+    fallbackCopy(txt, okMsg);
+  }
+}
+
+function fallbackCopy(txt, okMsg) {
+  const ta = document.createElement("textarea");
+  ta.value = txt;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand("copy");
+  document.body.removeChild(ta);
+  showToast(okMsg);
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function escapeHtml(s) {
+  return String(s || "").replace(/[&<>"']/g, m => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[m]));
+}
+
+function escapeAttr(s) {
+  return String(s || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+}
+
+// Close modal on backdrop click
+document.querySelectorAll(".modal-backdrop").forEach(bd => {
+  bd.addEventListener("click", (e) => {
+    if (e.target === bd) bd.classList.remove("open");
+  });
+});
+
+init();
+</script>
+</body>
+</html>
