@@ -76,9 +76,27 @@
         "updatedAt": { "type": "integer" }
       },
       "required": ["ownerId", "uiMode", "lang", "theme", "viewType", "updatedAt"]
+    },
+    "AllowedUser": {
+      "title": "Authorized Clinician Email",
+      "description": "Invite-only whitelist record managed strictly by the app Admin to authorize specific Google clinician emails.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160, "description": "Normalized lowercase clinician email matching document ID." },
+        "label": { "type": "string", "maxLength": 100, "description": "Optional clinician display name or department tag." },
+        "active": { "type": "boolean", "description": "Whether this email currently has active access." },
+        "addedBy": { "type": "string", "maxLength": 128, "description": "Immutable UID of the Admin who added the invite." },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["email", "label", "active", "addedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
+    "/allowedUsers/{emailId}": {
+      "schema": "AllowedUser",
+      "description": "Admin-managed invite-only allowlist keyed by lowercase clinician email."
+    },
     "/users/{userId}/patients/{patientId}": {
       "schema": "Patient",
       "description": "Per-clinician isolated active ER shift patients."

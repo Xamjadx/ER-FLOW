@@ -54,9 +54,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=4.1" />
+  <link rel="stylesheet" href="css/styles.css?v=5.0" />
 </head>
-<body class="mode-simple">
+<body class="mode-simple auth-locked">
   <noscript>
     <div style="padding:16px;background:#eff6ff;color:#0f172a;font-family:sans-serif;text-align:center;">
       <h1>ER-Flow Triage — نظام متابعة وفرز مرضى الطوارئ</h1>
@@ -64,6 +64,92 @@
     </div>
   </noscript>
 
+  <!-- ===================== v5.0 BRAND SPLASH SCREEN ===================== -->
+  <div id="brandSplashScreen" class="brand-splash" onclick="ERFlow.dismissSplash()" role="status" aria-live="polite">
+    <div class="splash-inner">
+      <div class="splash-logo-ring">
+        <img src="assets/logo-full.png" alt="ER-Flow Triage" class="splash-logo-img" />
+      </div>
+      <div class="splash-ecg-wrap" aria-hidden="true">
+        <svg class="splash-ecg-svg" viewBox="0 0 320 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path class="splash-ecg-path" d="M0 28 H82 L94 28 L104 16 L114 36 L124 6 L136 46 L146 24 L158 28 H194 L204 20 L214 34 L224 10 L236 42 L246 26 L256 28 H320" stroke="url(#ecgGrad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <defs>
+            <linearGradient id="ecgGrad" x1="0" y1="26" x2="320" y2="26" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.15"/>
+              <stop offset="45%" stop-color="#22d3ee" stop-opacity="1"/>
+              <stop offset="70%" stop-color="#ef4444" stop-opacity="1"/>
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.25"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div class="splash-brand-name">ER-Flow Triage</div>
+      <div class="splash-brand-sub" data-i18n="splashSub">نظام متابعة وفرز الطوارئ الذكي • Zero-PHI</div>
+      <div class="splash-loader"><span class="splash-loader-bar"></span></div>
+      <div class="splash-skip-hint" data-i18n="splashSkip">اضغط للمتابعة</div>
+    </div>
+  </div>
+
+  <!-- ===================== v5.0 WELCOME & INVITE-ONLY ACCESS GATE ===================== -->
+  <section id="authGateScreen" class="auth-gate" aria-label="Welcome & Sign In">
+    <div class="auth-gate-topbar">
+      <div class="auth-gate-mini-brand">
+        <img src="assets/logo-mark.png" alt="ER-Flow" />
+        <span>ER-Flow Triage</span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <select id="gateLangSelect" class="lang-chip" onchange="ERFlow.setLanguage(this.value)" aria-label="Language">
+          <option value="ar">🇸🇦 عربي</option>
+          <option value="en">🇬🇧 EN</option>
+          <option value="de">🇩🇪 DE</option>
+        </select>
+        <button type="button" class="btn btn-sm" id="gateDarkBtn" onclick="ERFlow.toggleDark()" title="Theme">🌙</button>
+      </div>
+    </div>
+
+    <div class="auth-gate-card">
+      <div class="auth-gate-logo-wrap">
+        <img src="assets/logo-full.png" alt="ER-Flow Triage Logo" class="auth-gate-logo" />
+      </div>
+      <div class="auth-gate-badge" data-i18n="gateBadge">🔒 نسخة تجريبية خاصة بدعوة من الأدمن فقط</div>
+      <h1 class="auth-gate-title" data-i18n="gateTitle">مرحباً بك في ER-Flow Triage</h1>
+      <p class="auth-gate-subtitle" data-i18n="gateSubtitle">منصة ذكية وسريعة لمتابعة وفرز مرضى الطوارئ — لكل طبيب حسابه ومساحته المستقلة بالكامل بدون أي تداخل مع الآخرين.</p>
+
+      <div class="auth-gate-features">
+        <div class="gate-feat-pill" data-i18n="gateFeat1">🔒 مرضى وأرشيف مستقل 100% لكل بريد</div>
+        <div class="gate-feat-pill" data-i18n="gateFeat2">⚡ NEWS2 • 13 حاسبة • مسح ذكي للتحاليل والملفات</div>
+        <div class="gate-feat-pill" data-i18n="gateFeat3">☁️ مزامنة فورية آمنة + عمل أوفلاين</div>
+      </div>
+
+      <div class="auth-gate-form">
+        <label class="gate-input-lbl" for="gateEmailHint" data-i18n="gateEmailLbl">البريد الإلكتروني المصرّح به (اختياري لتسريع الاختيار)</label>
+        <input id="gateEmailHint" type="email" dir="ltr" class="gate-email-input" placeholder="doctor@gmail.com" autocomplete="email" onkeydown="if(event.key==='Enter') ERFlow.handleGateSignIn()" />
+        <button type="button" id="gateSignInBtn" class="btn btn-primary gate-signin-btn" onclick="ERFlow.handleGateSignIn()" data-i18n="gateSignInBtn">🔐 تسجيل الدخول بحساب Google المصرّح به</button>
+      </div>
+
+      <div id="gateStandaloneFallback" style="display:none;margin-top:10px;">
+        <a id="gateStandaloneLink" class="btn btn-sm btn-primary" href="#" target="_blank" rel="noopener noreferrer" data-i18n="cloudOpenInBrowser">↗️ فتح في نافذة متصفح مستقلة لتسجيل الدخول</a>
+      </div>
+
+      <div id="gateStatusMsg" class="gate-status-msg"></div>
+
+      <!-- Access Denied / Paused Feedback Card -->
+      <div id="gateDeniedCard" class="gate-denied-card" style="display:none;" role="alert">
+        <div id="gateDeniedTitle" class="gate-denied-title" data-i18n="gateDeniedTitle">⛔ هذا البريد غير مصرّح له بالدخول حالياً</div>
+        <div id="gateDeniedEmail" class="gate-denied-email" dir="ltr"></div>
+        <div id="gateDeniedDesc" class="gate-denied-desc" data-i18n="gateDeniedDesc">التطبيق في مرحلة التجربة الخاصة بدعوة من الأدمن فقط. أرسل بريدك للأدمن لإضافته وتفعيله فوراً.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px;">
+          <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.retryGateSignIn()" data-i18n="btnTryAnotherEmail">🔄 تجربة حساب Google آخر</button>
+          <button type="button" class="btn btn-sm" onclick="ERFlow.copyDeniedEmail()" data-i18n="btnCopyMyEmail">📋 نسخ بريدي لإرساله للأدمن</button>
+        </div>
+      </div>
+
+      <div class="auth-gate-footer" data-i18n="gateFooterNote">الدخول متاح فقط للبريد الإلكتروني المضاف مسبقاً من قِبل الأدمن. كل طبيب يرى مرضاه ومناوباته الخاصة فقط.</div>
+    </div>
+  </section>
+
+  <!-- ===================== AUTHENTICATED CLINICAL WORKSPACE ===================== -->
+  <div id="appWorkspace">
   <!-- Top Bar -->
   <header class="topbar">
     <div class="brand">
@@ -85,6 +171,9 @@
     </div>
 
     <div class="top-actions">
+      <!-- Owner Admin Whitelist Panel Button (Visible to Admin Only) -->
+      <button id="adminPanelBtn" class="btn btn-sm btn-admin" style="display:none;" onclick="ERFlow.openAdminModal()" data-i18n="btnAdminPanel">👑 لوحة الأدمن</button>
+
       <!-- Cloud Sync / Auth Badge -->
       <button id="syncBadge" class="sync-badge" onclick="ERFlow.openCloudModal()">
         <span class="sync-dot"></span>
@@ -106,13 +195,15 @@
       <div class="dropdown-wrap simple-only">
         <button class="btn btn-sm" onclick="ERFlow.toggleSimpleMenu(event)" data-i18n="btnMoreMenu">⋯ أدوات</button>
         <div id="simpleToolsMenu" class="dropdown-menu">
+          <button id="adminPanelMenuItem" class="dropdown-item" style="display:none;color:#b45309;font-weight:800;" onclick="ERFlow.closeSimpleMenu(); ERFlow.openAdminModal()" data-i18n="btnAdminPanel">👑 لوحة الأدمن</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.codeBlue.open()" data-i18n="btnCodeBlue">🚨 Code Blue</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.printFormattedShift()" data-i18n="btnPrintShift">🖨️ طباعة المناوبة</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.exportShiftReport()" data-i18n="btnShiftHandover">🎙️ تسليم المناوبة</button>
-          <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.calcs.openCalcModal()" data-i18n="btnCalcsToolbar">🧮 الحاسبات السريرية (12)</button>
+          <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.calcs.openCalcModal()" data-i18n="btnCalcsToolbar">🧮 الحاسبات السريرية (13)</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.openArchivesModal()" data-i18n="btnArchivesTop">📦 الأرشيف</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.openTemplatesModal()" data-i18n="btnTemplates">📚 القوالب</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.clearDemoOrReset()" data-i18n="btnNewShift">🧹 مناوبة جديدة</button>
+          <button class="dropdown-item" style="color:var(--red);" onclick="ERFlow.closeSimpleMenu(); ERFlow.handleSignOut()">🚪 <span data-i18n="btnSignOut">تسجيل الخروج</span></button>
         </div>
       </div>
 
@@ -168,6 +259,7 @@
   </main>
 
   <button class="fab" onclick="ERFlow.openAddModal()" data-i18n="fabAdd">+ مريض جديد</button>
+  </div><!-- /#appWorkspace -->
   <div id="toast" class="toast"></div>
 
   <!-- ===================== ADD PATIENT MODAL ===================== -->
@@ -1061,11 +1153,54 @@
     </div>
   </div>
 
+  <!-- ===================== v5.0 ADMIN WHITELIST MANAGEMENT MODAL ===================== -->
+  <div id="adminModal" class="modal-backdrop">
+    <div class="modal" style="max-width:760px;">
+      <div class="modal-header">
+        <h2 data-i18n="adminModalTitle">👑 لوحة الأدمن — إدارة الأطباء المصرّح لهم بالدخول</h2>
+        <button class="btn btn-sm" onclick="ERFlow.closeModal('adminModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="admin-isolation-banner" data-i18n="adminIsolationBanner">
+          🔒 عزل تام للبيانات: كل بريد إلكتروني لديه لوحة مرضى وأرشيف وقوالب مستقلة 100% داخل مساحته الخاصة ولا يمكن لأي طبيب رؤية مرضى طبيب آخر.
+        </div>
+
+        <div id="adminStatsStrip" class="admin-stats-strip"></div>
+
+        <div class="guide-section">
+          <h4 data-i18n="adminAddSec">➕ إضافة أو تفعيل بريد طبيب جديد</h4>
+          <div class="form-grid" style="margin-bottom:8px;">
+            <div class="field">
+              <label for="adminEmailInput" data-i18n="adminLblEmail">البريد الإلكتروني (حساب Google) *</label>
+              <input id="adminEmailInput" type="email" dir="ltr" placeholder="doctor@gmail.com" onkeydown="if(event.key==='Enter') ERFlow.adminAddAllowedEmail()" />
+            </div>
+            <div class="field">
+              <label for="adminLabelInput" data-i18n="adminLblName">اسم الطبيب / القسم (اختياري)</label>
+              <input id="adminLabelInput" placeholder="مثال: د. أحمد — طوارئ الباطنة" onkeydown="if(event.key==='Enter') ERFlow.adminAddAllowedEmail()" />
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="adminAddBtn" class="btn btn-primary btn-sm" onclick="ERFlow.adminAddAllowedEmail()" data-i18n="btnAdminAddEmail">➕ إضافة وتفعيل الدخول</button>
+            <span id="adminStatusMsg" style="font-size:12.5px;font-weight:700;"></span>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h4 data-i18n="adminListTitle">📋 قائمة الأطباء المصرّح لهم بالدخول</h4>
+          <div id="adminAllowedUsersList" class="g-acct-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="ERFlow.closeModal('adminModal')" data-i18n="btnClose">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ===================== FULLSCREEN HIGH-CONTRAST QR SCAN OVERLAY ===================== -->
   <div id="qrFullscreenModal" class="qr-fullscreen-backdrop" onclick="if(event.target===this) ERFlow.closeQrFullscreen()">
     <div id="qrFullscreenBody" style="display:flex;flex-direction:column;align-items:center;gap:12px;max-width:460px;width:100%;"></div>
   </div>
 
-  <script type="module" src="js/app.js?v=4.2"></script>
+  <script type="module" src="js/app.js?v=5.0"></script>
 </body>
 </html>

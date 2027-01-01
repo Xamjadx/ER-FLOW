@@ -1,7 +1,13 @@
 rules_version = '2';
 
-// Assumed Data Model (Zero-PHI Emergency Room Workflow App — ER-Flow Command):
-// 1. Subcollection users/{userId}/patients/{patientId}:
+// Assumed Data Model (Zero-PHI Emergency Room Workflow App — ER-Flow Triage v5.0 Invite-Only):
+// 1. Collection allowedUsers/{emailId}:
+//    email (string, == emailId, lowercase, valid email, 5..160, immutable),
+//    label (string, 0..100), active (bool),
+//    addedBy (string, == admin uid on create, 1..128, immutable),
+//    createdAt (int, 1..4102444800000, immutable),
+//    updatedAt (int, >= createdAt, <= 4102444800000)
+// 2. Subcollection users/{userId}/patients/{patientId}:
 //    ownerId (string, == userId, immutable, 1..128), bed (string, 1..60), age (string, 0..12),
 //    sex ('M'|'F'), status ('red'|'yellow'|'green'|'gray'), complaint (string, 1..80),
 //    customComplaint (string, 0..200), workingDx (string, 0..200), disposition (string, 0..40),
@@ -10,33 +16,40 @@ rules_version = '2';
 //    updatedAt (int, >= createdAt, <= 4102444800000), notes (string, 0..5000),
 //    vitalsHistory (list, <= 120), checkedItems (list, <= 100), tasks (list, <= 100),
 //    labs (optional list, <= 30), goldenTimes (optional map of <= 9 whitelisted KPI keys to epoch ms int)
-// 2. Subcollection users/{userId}/shiftArchives/{archiveId}:
+// 3. Subcollection users/{userId}/shiftArchives/{archiveId}:
 //    ownerId (string, == userId, immutable, 1..128), title (string, 1..160),
 //    archivedAt (int, 1..4102444800000, immutable), patientCount (int, 0..150 == patients.size()),
 //    counts (map: red/yellow/green/gray ints 0..150, sum == patientCount),
 //    avgNews2 (number, 0..30), summary (string, 0..3000), patients (list, <= 150)
-// 3. Subcollection users/{userId}/customTemplates/{templateId}:
+// 4. Subcollection users/{userId}/customTemplates/{templateId}:
 //    ownerId (string, == userId, immutable, 1..128), key (string, == templateId, 1..80, immutable),
 //    nameAr (string, 0..160), nameEn (string, 0..160, at least one non-empty),
 //    redFlags/history/exam/ddx/orders (lists, <= 40), updatedAt (int, 1..4102444800000)
-// 4. Collection userSettings/{userId}:
+// 5. Collection userSettings/{userId}:
 //    ownerId (string, == userId, immutable, 1..128), uiMode ('simple'|'pro'), lang ('ar'|'en'|'de'),
 //    theme ('light'|'dark'), viewType ('cards'|'table'), updatedAt (int, 1..4102444800000)
 //
-// Access Matrix (Strict Per-User Path Isolation — No Global ID Collisions):
+// Access Matrix (Invite-Only Clinical Access + Strict Per-User Path Isolation):
+// - isAdmin(): single bootstrapped verified owner email ('amjad.pro.use@gmail.com').
+// - isAllowedUser(): isAdmin() OR (verified email with active == true doc in allowedUsers/{email}).
+// - allowedUsers/{emailId}:
+//   get: isAdmin() || (isVerifiedUser() && userEmailLower() == emailId);
+//   list/delete: isAdmin();
+//   create: isAdmin() && addedBy == request.auth.uid && isValidAllowedUser;
+//   update: isAdmin() && immutable ['email', 'addedBy', 'createdAt'] && isValidAllowedUser.
 // - users/{userId}: denied (no user profile doc needed).
-// - users/{userId}/patients/{patientId}: get/list/delete: isOwner(userId);
-//   create: isOwner(userId) && ownerId == userId && isValidPatient;
-//   update: isOwner(userId) && immutable ['ownerId', 'createdAt'] && isValidPatient.
-// - users/{userId}/shiftArchives/{archiveId}: get/list/delete: isOwner(userId);
-//   create: isOwner(userId) && ownerId == userId && isValidShiftArchive;
+// - users/{userId}/patients/{patientId}: get/list/delete: isAllowedOwner(userId);
+//   create: isAllowedOwner(userId) && ownerId == userId && isValidPatient;
+//   update: isAllowedOwner(userId) && immutable ['ownerId', 'createdAt'] && isValidPatient.
+// - users/{userId}/shiftArchives/{archiveId}: get/list/delete: isAllowedOwner(userId);
+//   create: isAllowedOwner(userId) && ownerId == userId && isValidShiftArchive;
 //   update: denied (write-once historical snapshot).
-// - users/{userId}/customTemplates/{templateId}: get/list/delete: isOwner(userId);
-//   create: isOwner(userId) && ownerId == userId && key == templateId && isValidCustomTemplate;
-//   update: isOwner(userId) && immutable ['ownerId', 'key'] && isValidCustomTemplate.
-// - userSettings/{userId}: get/delete: isOwner(userId); list: denied;
-//   create: isOwner(userId) && ownerId == userId && isValidUserSettings;
-//   update: isOwner(userId) && immutable ['ownerId'] && isValidUserSettings.
+// - users/{userId}/customTemplates/{templateId}: get/list/delete: isAllowedOwner(userId);
+//   create: isAllowedOwner(userId) && ownerId == userId && key == templateId && isValidCustomTemplate;
+//   update: isAllowedOwner(userId) && immutable ['ownerId', 'key'] && isValidCustomTemplate.
+// - userSettings/{userId}: get/delete: isAllowedOwner(userId); list: denied;
+//   create: isAllowedOwner(userId) && ownerId == userId && isValidUserSettings;
+//   update: isAllowedOwner(userId) && immutable ['ownerId'] && isValidUserSettings.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -45,8 +58,36 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isVerifiedUser() {
+      return isAuthenticated()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email.size() <= 160
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && userEmailLower() == 'amjad.pro.use@gmail.com';
+    }
+
+    function isAllowedUser() {
+      return isAdmin()
+        || (isVerifiedUser()
+          && exists(/databases/$(database)/documents/allowedUsers/$(userEmailLower()))
+          && get(/databases/$(database)/documents/allowedUsers/$(userEmailLower())).data.active == true);
+    }
+
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAllowedOwner(userId) {
+      return isOwner(userId) && isAllowedUser();
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -57,12 +98,34 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 160
+        && email == email.lower()
+        && email.matches("^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$");
+    }
+
     function isValidInt(val, minVal, maxVal) {
       return val is int && val >= minVal && val <= maxVal;
     }
 
     function isValidEpochMs(val) {
       return val is int && val >= 1 && val <= 4102444800000;
+    }
+
+    function isValidAllowedUser(data, emailId) {
+      return data.keys().hasAll(['email', 'label', 'active', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'label', 'active', 'addedBy', 'createdAt', 'updatedAt'])
+        && isValidEmail(emailId)
+        && isValidEmail(data.email)
+        && data.email == emailId
+        && isValidString(data.label, 0, 100)
+        && data.active is bool
+        && isValidString(data.addedBy, 1, 128)
+        && isValidEpochMs(data.createdAt)
+        && isValidEpochMs(data.updatedAt)
+        && data.updatedAt >= data.createdAt;
     }
 
     function isValidGoldenTimesMap(gt) {
@@ -185,41 +248,53 @@ service cloud.firestore {
         && isValidEpochMs(data.updatedAt);
     }
 
+    match /allowedUsers/{emailId} {
+      allow get: if isAdmin() || (isVerifiedUser() && userEmailLower() == emailId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidAllowedUser(request.resource.data, emailId)
+        && request.resource.data.addedBy == request.auth.uid;
+      allow update: if isAdmin()
+        && areImmutableFieldsUnchanged(['email', 'addedBy', 'createdAt'])
+        && isValidAllowedUser(request.resource.data, emailId);
+      allow delete: if isAdmin();
+    }
+
     match /users/{userId} {
       allow read, write: if false;
 
       match /patients/{patientId} {
-        allow get, list, delete: if isOwner(userId);
-        allow create: if isOwner(userId)
+        allow get, list, delete: if isAllowedOwner(userId);
+        allow create: if isAllowedOwner(userId)
           && isValidPatient(request.resource.data, userId);
-        allow update: if isOwner(userId)
+        allow update: if isAllowedOwner(userId)
           && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
           && isValidPatient(request.resource.data, userId);
       }
 
       match /shiftArchives/{archiveId} {
-        allow get, list, delete: if isOwner(userId);
-        allow create: if isOwner(userId)
+        allow get, list, delete: if isAllowedOwner(userId);
+        allow create: if isAllowedOwner(userId)
           && isValidShiftArchive(request.resource.data, userId);
         allow update: if false;
       }
 
       match /customTemplates/{templateId} {
-        allow get, list, delete: if isOwner(userId);
-        allow create: if isOwner(userId)
+        allow get, list, delete: if isAllowedOwner(userId);
+        allow create: if isAllowedOwner(userId)
           && isValidCustomTemplate(request.resource.data, userId, templateId);
-        allow update: if isOwner(userId)
+        allow update: if isAllowedOwner(userId)
           && areImmutableFieldsUnchanged(['ownerId', 'key'])
           && isValidCustomTemplate(request.resource.data, userId, templateId);
       }
     }
 
     match /userSettings/{userId} {
-      allow get, delete: if isOwner(userId);
+      allow get, delete: if isAllowedOwner(userId);
       allow list: if false;
-      allow create: if isOwner(userId)
+      allow create: if isAllowedOwner(userId)
         && isValidUserSettings(request.resource.data, userId);
-      allow update: if isOwner(userId)
+      allow update: if isAllowedOwner(userId)
         && areImmutableFieldsUnchanged(['ownerId'])
         && isValidUserSettings(request.resource.data, userId);
     }

@@ -248,5 +248,18 @@ export const localDB = {
         toDelete.forEach((a) => s.delete(a.id));
       });
     } catch (e) { console.error(e); }
+  },
+
+  // Strict per-account isolation: wipe local clinical stores on sign-out or account switch
+  async clearAllUserData() {
+    const stores = ["patients", "shiftArchives", "customTemplates", "labAttachments"];
+    for (const st of stores) {
+      try {
+        await runTx(st, "readwrite", (s) => s.clear());
+      } catch (e) { console.error(e); }
+    }
+    try {
+      await runTx("settings", "readwrite", (s) => s.delete("demo_seeded"));
+    } catch {}
   }
 };

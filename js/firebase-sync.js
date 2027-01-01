@@ -20,6 +20,7 @@ import {
   setDoc,
   deleteDoc,
   getDocs,
+  getDoc,
   getDocFromServer,
   onSnapshot
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
@@ -33,6 +34,8 @@ export const OperationType = {
   WRITE: "write"
 };
 
+export const OWNER_ADMIN_EMAIL = "amjad.pro.use@gmail.com";
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 const MAX_TS = 4102444800000; // 2100-01-01T00:00:00Z
 
 let app = null;
@@ -40,6 +43,19 @@ let auth = null;
 let db = null;
 let firebaseReady = false;
 let unsubscribers = [];
+
+export function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+export function isValidEmailAddress(email) {
+  const e = normalizeEmail(email);
+  return e.length >= 5 && e.length <= 160 && EMAIL_RE.test(e);
+}
+
+export function isAdminUser(user) {
+  return !!(user && user.emailVerified === true && normalizeEmail(user.email) === OWNER_ADMIN_EMAIL);
+}
 
 function clampInt(val, min, max, fallback) {
   const n = Math.round(Number(val));
@@ -583,5 +599,153 @@ export async function cloudSaveSettings(prefs) {
     await setDoc(doc(db, "userSettings", user.uid), sanitizeSettingsForFirestore(prefs, user.uid));
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ===================== v5.0 INVITE-ONLY ALLOWLIST & ADMIN MANAGEMENT =====================
+export async function checkUserAccess(user) {
+  if (!user || !user.email) {
+    return { allowed: false, isAdmin: false, reason: "no_user" };
+  }
+  if (user.emailVerified !== true) {
+    return { allowed: false, isAdmin: false, reason: "unverified" };
+  }
+  const emailLower = normalizeEmail(user.email);
+  if (emailLower === OWNER_ADMIN_EMAIL) {
+    return { allowed: true, isAdmin: true, reason: "owner_admin", offline: false };
+  }
+  if (!db) {
+    return { allowed: false, isAdmin: false, reason: "offline_unverified" };
+  }
+
+  const ref = doc(db, "allowedUsers", emailLower);
+  try {
+    const snap = await getDocFromServer(ref);
+    if (!snap.exists()) {
+      return { allowed: false, isAdmin: false, reason: "not_invited" };
+    }
+    const data = snap.data();
+    if (data.active !== true) {
+      return { allowed: false, isAdmin: false, reason: "paused", record: data };
+    }
+    return { allowed: true, isAdmin: false, reason: "invited", record: data, offline: false };
+  } catch (err) {
+    const msg = String(err?.message || "").toLowerCase();
+    const isOffline = !navigator.onLine || msg.includes("offline") || err?.code === "unavailable";
+    if (isOffline) {
+      try {
+        const cached = await getDoc(ref);
+        if (cached.exists() && cached.data()?.active === true) {
+          return { allowed: true, isAdmin: false, reason: "invited_cached", record: cached.data(), offline: true };
+        }
+      } catch {}
+      return { allowed: false, isAdmin: false, reason: "offline_unverified" };
+    }
+    return { allowed: false, isAdmin: false, reason: "error", error: err?.message || String(err) };
+  }
+}
+
+export async function adminListAllowedUsers() {
+  const user = auth?.currentUser;
+  if (!isAdminUser(user) || !db) throw new Error("Admin access required");
+  try {
+    const snap = await getDocs(collection(db, "allowedUsers"));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, "allowedUsers");
+  }
+}
+
+export function observeAllowedUsers(onSnap, onErr) {
+  const user = auth?.currentUser;
+  if (!isAdminUser(user) || !db) return () => {};
+  return onSnapshot(
+    collection(db, "allowedUsers"),
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      onSnap?.(items);
+    },
+    (err) => {
+      onErr?.(err);
+      try { handleFirestoreError(err, OperationType.LIST, "allowedUsers"); } catch {}
+    }
+  );
+}
+
+export async function adminSaveAllowedUser({ email, label = "", active = true }) {
+  const user = auth?.currentUser;
+  if (!isAdminUser(user) || !db) throw new Error("Admin access required");
+  const emailLower = normalizeEmail(email);
+  if (!isValidEmailAddress(emailLower)) {
+    throw new Error("Invalid email format");
+  }
+  const ref = doc(db, "allowedUsers", emailLower);
+  const now = Date.now();
+  try {
+    let existing = null;
+    try {
+      const snap = await getDocFromServer(ref);
+      if (snap.exists()) existing = snap.data();
+    } catch {
+      const snap = await getDoc(ref);
+      if (snap.exists()) existing = snap.data();
+    }
+    const createdAt = existing ? clampTs(existing.createdAt, now) : clampTs(now, now);
+    const updatedAt = Math.max(createdAt, clampTs(now, now));
+    const payload = {
+      email: emailLower,
+      label: String(label || existing?.label || "").trim().slice(0, 100),
+      active: active !== false,
+      addedBy: existing?.addedBy ? String(existing.addedBy).slice(0, 128) : user.uid,
+      createdAt,
+      updatedAt
+    };
+    await setDoc(ref, payload);
+    return payload;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `allowedUsers/${emailLower}`);
+  }
+}
+
+export async function adminSetAllowedUserActive(email, active) {
+  const user = auth?.currentUser;
+  if (!isAdminUser(user) || !db) throw new Error("Admin access required");
+  const emailLower = normalizeEmail(email);
+  if (!isValidEmailAddress(emailLower)) throw new Error("Invalid email format");
+  const ref = doc(db, "allowedUsers", emailLower);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error("User record not found");
+    const existing = snap.data();
+    const now = Date.now();
+    const createdAt = clampTs(existing.createdAt, now);
+    const payload = {
+      email: emailLower,
+      label: String(existing.label || "").slice(0, 100),
+      active: !!active,
+      addedBy: String(existing.addedBy || user.uid).slice(0, 128),
+      createdAt,
+      updatedAt: Math.max(createdAt, clampTs(now, now))
+    };
+    await setDoc(ref, payload);
+    return payload;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `allowedUsers/${emailLower}`);
+  }
+}
+
+export async function adminDeleteAllowedUser(email) {
+  const user = auth?.currentUser;
+  if (!isAdminUser(user) || !db) throw new Error("Admin access required");
+  const emailLower = normalizeEmail(email);
+  if (!isValidEmailAddress(emailLower)) throw new Error("Invalid email format");
+  try {
+    await deleteDoc(doc(db, "allowedUsers", emailLower));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `allowedUsers/${emailLower}`);
   }
 }

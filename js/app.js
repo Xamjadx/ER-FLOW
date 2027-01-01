@@ -4,6 +4,10 @@ import { BUILTIN_GUIDES } from "./guides.js";
 import { calcScores, getLatestVitals, getRemainingMinutes, getLosMinutes, formatDuration, computeShiftAnalytics } from "./scoring.js";
 import { localDB } from "./db.js";
 import {
+  OWNER_ADMIN_EMAIL,
+  normalizeEmail,
+  isValidEmailAddress,
+  isAdminUser,
   initFirebase,
   isFirebaseReady,
   getCurrentUser,
@@ -12,6 +16,11 @@ import {
   signInWithGoogle,
   signOutUser,
   observeAuth,
+  checkUserAccess,
+  observeAllowedUsers,
+  adminSaveAllowedUser,
+  adminSetAllowedUserActive,
+  adminDeleteAllowedUser,
   mergeLocalToCloud,
   cloudSavePatient,
   cloudUpsertPatients,
@@ -48,6 +57,8 @@ import { runClinicalSafetyCheck } from "./safety-check.js";
 import { generateQrSvg, generateQrCanvasDataUrl } from "./qrcode-gen.js";
 
 // ===================== STATE =====================
+const ACTIVE_UID_KEY = "er_flow_active_uid_v5";
+
 let lang = "ar";
 let uiMode = "simple"; // "simple" | "pro"
 let theme = "light";   // "light" | "dark"
@@ -68,6 +79,14 @@ let activeReportPatients = null; // null = live patients, array = archive previe
 let activeReportTitle = "";
 let syncState = "local"; // local | connected | syncing | offline | error
 let cloudUser = null;
+let isCurrentUserAdmin = false;
+let authResolved = false;
+let splashMinElapsed = false;
+let splashDismissed = false;
+let lastDeniedEmail = "";
+let pendingHandoffParam = null;
+let adminAllowedUsers = [];
+let unsubAdminUsers = null;
 let optionalAddExpanded = false;
 let toastTimer = null;
 
@@ -355,8 +374,11 @@ function setViewType(vt) {
 function applyTheme(th, persist = true) {
   theme = th === "dark" ? "dark" : "light";
   document.body.classList.toggle("dark", theme === "dark");
+  const icon = theme === "dark" ? "☀️" : "🌙";
   const btn = document.getElementById("darkBtn");
-  if (btn) btn.textContent = theme === "dark" ? "☀️" : "🌙";
+  if (btn) btn.textContent = icon;
+  const gateBtn = document.getElementById("gateDarkBtn");
+  if (gateBtn) gateBtn.textContent = icon;
   if (persist) savePrefs(true);
 }
 
@@ -405,6 +427,8 @@ function setLanguage(newLang, persist = true) {
 
   const langSel = document.getElementById("langSelect");
   if (langSel) langSel.value = lang;
+  const gateLangSel = document.getElementById("gateLangSelect");
+  if (gateLangSel) gateLangSel.value = lang;
 
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.getAttribute("data-i18n");
@@ -431,6 +455,10 @@ function setLanguage(newLang, persist = true) {
   document.getElementById("hGivenMeds").placeholder = t("givenMedsPlaceholder");
   document.getElementById("hContingency").placeholder = t("contingencyPlaceholder");
   document.getElementById("archiveTitleInput").placeholder = t("archiveTitlePlaceholder");
+  const gateInp = document.getElementById("gateEmailHint");
+  if (gateInp) gateInp.placeholder = t("gateEmailPlaceholder");
+  const adminLblInp = document.getElementById("adminLabelInput");
+  if (adminLblInp) adminLblInp.placeholder = t("adminNamePlaceholder");
 
   document.getElementById("btnModeSimple").title = t("modeSimpleTip");
   document.getElementById("btnModePro").title = t("modeProTip");
@@ -440,6 +468,7 @@ function setLanguage(newLang, persist = true) {
   updateAddOptionalVisibility();
   renderBoard();
   renderCloudAuthUI();
+  if (document.getElementById("adminModal")?.classList.contains("open")) renderAdminAllowedUsers();
 
   if (document.getElementById("detailModal").classList.contains("open") && selectedPatientId) {
     const p = patients.find((x) => x.id === selectedPatientId);
@@ -580,10 +609,16 @@ function renderBoard() {
   const grid = document.getElementById("patientsGrid");
   if (!filtered.length) {
     grid.className = "patients-grid";
+    const showQuickActions = patients.length === 0;
     grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">
       <div style="font-size:30px;margin-bottom:6px;">🩺</div>
       <b>${t("emptyTitle")}</b><br/>
       <small>${t("emptySub")}</small>
+      ${showQuickActions ? `
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="ERFlow.openAddModal()">${t("btnAddTopFull")}</button>
+          <button type="button" class="btn btn-sm" onclick="ERFlow.loadDemoCases()">${t("btnLoadDemo")}</button>
+        </div>` : ""}
     </div>`;
     return;
   }
@@ -2153,13 +2188,14 @@ function renderCloudAuthUI() {
         <div class="auth-user-info">
           ${cloudUser.photoURL ? `<img class="auth-avatar" src="${escapeHtml(cloudUser.photoURL)}" alt="avatar" referrerpolicy="no-referrer" />` : `<div class="auth-avatar" style="display:grid;place-items:center;background:var(--primary);color:#fff;font-weight:900;">${escapeHtml((cloudUser.displayName || "D")[0])}</div>`}
           <div>
-            <div style="font-size:13.5px;font-weight:800;">${escapeHtml(cloudUser.displayName || cloudUser.email)}</div>
-            <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(cloudUser.email || "")} • Firestore Real-Time</div>
+            <div style="font-size:13.5px;font-weight:800;">${escapeHtml(cloudUser.displayName || cloudUser.email)} ${isCurrentUserAdmin ? `<span class="chip yellow" style="margin-inline-start:4px;">👑 Admin</span>` : ""}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);" dir="ltr">${escapeHtml(cloudUser.email || "")} • Firestore Isolated</div>
           </div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${isCurrentUserAdmin ? `<button class="btn btn-sm btn-admin" onclick="ERFlow.closeModal('cloudModal'); ERFlow.openAdminModal()">${t("btnAdminPanel")}</button>` : ""}
           <button class="btn btn-sm btn-primary" onclick="ERFlow.forceCloudSync()">${t("btnForceSync")}</button>
-          <button class="btn btn-sm" onclick="ERFlow.handleSignOut()">${t("btnSignOut")}</button>
+          <button class="btn btn-sm btn-danger" onclick="ERFlow.handleSignOut()">🚪 ${t("btnSignOut")}</button>
         </div>
       </div>`;
   } else {
@@ -2168,6 +2204,302 @@ function renderCloudAuthUI() {
         <button class="btn btn-primary" onclick="ERFlow.handleGoogleSignIn('')">${t("btnSignInGoogle")}</button>
       </div>`;
   }
+}
+
+// ===================== v5.0 SPLASH, INVITE-ONLY GATE & ADMIN PANEL =====================
+function setAuthLocked(locked) {
+  document.body.classList.toggle("auth-locked", !!locked);
+  const showAdmin = !locked && isCurrentUserAdmin;
+  const adminBtn = document.getElementById("adminPanelBtn");
+  if (adminBtn) adminBtn.style.display = showAdmin ? "inline-flex" : "none";
+  const adminMenuItem = document.getElementById("adminPanelMenuItem");
+  if (adminMenuItem) adminMenuItem.style.display = showAdmin ? "flex" : "none";
+
+  const gateFb = document.getElementById("gateStandaloneFallback");
+  const gateLink = document.getElementById("gateStandaloneLink");
+  if (gateLink) gateLink.href = getStandaloneBrowserUrl();
+  if (gateFb) gateFb.style.display = isEmbeddedPreview() ? "block" : "none";
+}
+
+function maybeHideSplash(force = false) {
+  if (splashDismissed) return;
+  if (!authResolved) return;
+  if (!splashMinElapsed && !force) return;
+  splashDismissed = true;
+  const el = document.getElementById("brandSplashScreen");
+  if (el) el.classList.add("splash-hidden");
+}
+
+function dismissSplash() {
+  if (authResolved) {
+    maybeHideSplash(true);
+  }
+}
+
+function setGateStatus(text = "", color = "var(--text-muted)") {
+  const el = document.getElementById("gateStatusMsg");
+  if (!el) return;
+  el.style.color = color;
+  el.textContent = text;
+}
+
+function clearGateDenied() {
+  lastDeniedEmail = "";
+  const card = document.getElementById("gateDeniedCard");
+  if (card) card.style.display = "none";
+  setGateStatus("");
+}
+
+function showGateDenied(email, reason = "not_invited") {
+  lastDeniedEmail = String(email || "").trim();
+  const card = document.getElementById("gateDeniedCard");
+  const titleEl = document.getElementById("gateDeniedTitle");
+  const emailEl = document.getElementById("gateDeniedEmail");
+  const descEl = document.getElementById("gateDeniedDesc");
+  if (!card) return;
+
+  if (reason === "paused") {
+    if (titleEl) titleEl.textContent = t("gatePausedTitle");
+    if (descEl) descEl.textContent = t("gatePausedDesc");
+  } else if (reason === "offline_unverified") {
+    if (titleEl) titleEl.textContent = t("gateOfflineTitle");
+    if (descEl) descEl.textContent = t("gateOfflineDesc");
+  } else {
+    if (titleEl) titleEl.textContent = t("gateDeniedTitle");
+    if (descEl) descEl.textContent = t("gateDeniedDesc");
+  }
+  if (emailEl) {
+    emailEl.textContent = lastDeniedEmail || "-";
+    emailEl.style.display = lastDeniedEmail ? "inline-block" : "none";
+  }
+  card.style.display = "block";
+}
+
+function copyDeniedEmail() {
+  if (!lastDeniedEmail) return;
+  copyText(
+    lastDeniedEmail,
+    lang === "de"
+      ? `📋 Kopiert: ${lastDeniedEmail}`
+      : (lang === "ar" ? `📋 تم نسخ بريدك (${lastDeniedEmail}) — أرسله للأدمن لتفعيله` : `📋 Copied (${lastDeniedEmail}) — share with Admin`)
+  );
+}
+
+async function wipeLocalAccountState() {
+  stopAdminListener();
+  document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+  closeSimpleMenu();
+  patients = [];
+  shiftArchives = [];
+  customTemplates = {};
+  selectedPatientId = null;
+  activeReportPatients = null;
+  await localDB.clearAllUserData();
+  localStorage.removeItem(ACTIVE_UID_KEY);
+  populateComplaintSelects();
+  renderBoard();
+}
+
+async function handleGateSignIn(overrideHint = null) {
+  const inp = document.getElementById("gateEmailHint");
+  const hint = overrideHint !== null ? String(overrideHint).trim() : String(inp?.value || "").trim();
+  const btn = document.getElementById("gateSignInBtn");
+  clearGateDenied();
+  setGateStatus(
+    lang === "de"
+      ? "⏳ Google-Anmeldung wird geöffnet..."
+      : (lang === "ar" ? "⏳ جاري فتح نافذة Google والتحقق من بريدك المصرّح به..." : "⏳ Opening Google Sign-In & verifying access..."),
+    "var(--primary)"
+  );
+  if (btn) btn.disabled = true;
+  try {
+    await signInWithGoogle(hint);
+  } catch (err) {
+    const code = err?.code || "";
+    setGateStatus("❌ " + (err?.message || String(err)), "var(--red)");
+    if (["auth/popup-blocked", "auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/unauthorized-domain"].includes(code)) {
+      const fbBox = document.getElementById("gateStandaloneFallback");
+      if (fbBox) fbBox.style.display = "block";
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function retryGateSignIn() {
+  const inp = document.getElementById("gateEmailHint");
+  if (inp) inp.value = "";
+  handleGateSignIn("");
+}
+
+function stopAdminListener() {
+  if (unsubAdminUsers) {
+    try { unsubAdminUsers(); } catch {}
+    unsubAdminUsers = null;
+  }
+  adminAllowedUsers = [];
+}
+
+function openAdminModal() {
+  if (!isCurrentUserAdmin) {
+    showToast(lang === "ar" ? "⛔ هذه اللوحة مخصصة للأدمن الرئيسي فقط" : "⛔ Owner Admin access required");
+    return;
+  }
+  const msg = document.getElementById("adminStatusMsg");
+  if (msg) msg.textContent = "";
+  openModal("adminModal");
+  if (!unsubAdminUsers) {
+    unsubAdminUsers = observeAllowedUsers(
+      (list) => {
+        adminAllowedUsers = list;
+        renderAdminAllowedUsers();
+      },
+      (err) => {
+        const m = document.getElementById("adminStatusMsg");
+        if (m) { m.style.color = "var(--red)"; m.textContent = "❌ " + (err?.message || String(err)); }
+      }
+    );
+  }
+  renderAdminAllowedUsers();
+}
+
+function renderAdminAllowedUsers() {
+  const statsEl = document.getElementById("adminStatsStrip");
+  const listEl = document.getElementById("adminAllowedUsersList");
+  if (!listEl) return;
+
+  const activeCount = adminAllowedUsers.filter((u) => u.active !== false).length;
+  const pausedCount = adminAllowedUsers.filter((u) => u.active === false).length;
+
+  if (statsEl) {
+    statsEl.innerHTML = `
+      <div class="admin-stat-box">
+        <div class="admin-stat-val">${adminAllowedUsers.length + 1}</div>
+        <div class="admin-stat-lbl">${t("adminStatTotal")}</div>
+      </div>
+      <div class="admin-stat-box">
+        <div class="admin-stat-val" style="color:var(--green);">${activeCount + 1}</div>
+        <div class="admin-stat-lbl">${t("adminStatActive")}</div>
+      </div>
+      <div class="admin-stat-box">
+        <div class="admin-stat-val" style="color:var(--yellow);">${pausedCount}</div>
+        <div class="admin-stat-lbl">${t("adminStatPaused")}</div>
+      </div>`;
+  }
+
+  const ownerRow = `
+    <div class="g-acct-row active-acct">
+      <div class="g-acct-meta">
+        <span class="g-acct-label">${t("adminOwnerBadge")}</span>
+        <span class="g-acct-email">${escapeHtml(OWNER_ADMIN_EMAIL)}</span>
+      </div>
+      <span class="chip green">${t("adminActiveBadge")}</span>
+    </div>`;
+
+  if (!adminAllowedUsers.length) {
+    listEl.innerHTML = ownerRow + `<div style="font-size:12.5px;color:var(--text-muted);padding:10px 4px;font-weight:700;">${t("adminEmptyList")}</div>`;
+    return;
+  }
+
+  const rows = adminAllowedUsers.map((u) => {
+    const isActive = u.active !== false;
+    const email = normalizeEmail(u.email || u.id);
+    const label = u.label || email.split("@")[0];
+    const dt = u.createdAt ? new Date(u.createdAt).toLocaleDateString(lang === "ar" ? "ar-SA" : (lang === "de" ? "de-DE" : "en-US")) : "";
+    return `
+      <div class="g-acct-row ${isActive ? "active-acct" : "admin-row-paused"}">
+        <div class="g-acct-meta">
+          <span class="g-acct-label">${escapeHtml(label)} ${isActive ? `<span class="chip green">${t("adminActiveBadge")}</span>` : `<span class="chip yellow">${t("adminPausedBadge")}</span>`}</span>
+          <span class="g-acct-email">${escapeHtml(email)}${dt ? ` • ${escapeHtml(dt)}` : ""}</span>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.copyAdminInviteMessage('${escapeAttr(email)}','${escapeAttr(label)}')">${t("btnAdminCopyInvite")}</button>
+          <button type="button" class="btn btn-sm" onclick="ERFlow.adminToggleEmailActive('${escapeAttr(email)}', ${!isActive})">${isActive ? t("btnAdminPause") : t("btnAdminEnable")}</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="ERFlow.adminDeleteEmail('${escapeAttr(email)}')">${t("btnAdminRemove")}</button>
+        </div>
+      </div>`;
+  }).join("");
+
+  listEl.innerHTML = ownerRow + rows;
+}
+
+async function adminAddAllowedEmail() {
+  if (!isCurrentUserAdmin) return;
+  const emailInp = document.getElementById("adminEmailInput");
+  const labelInp = document.getElementById("adminLabelInput");
+  const msgEl = document.getElementById("adminStatusMsg");
+  const btn = document.getElementById("adminAddBtn");
+  const email = normalizeEmail(emailInp?.value || "");
+  const label = String(labelInp?.value || "").trim().slice(0, 100);
+
+  if (!isValidEmailAddress(email)) {
+    const err = lang === "de"
+      ? "⚠️ Bitte gib eine gültige E-Mail-Adresse ein."
+      : (lang === "ar" ? "⚠️ أدخل بريداً إلكترونياً صحيحاً (مثال: doctor@gmail.com)" : "⚠️ Enter a valid email address (e.g. doctor@gmail.com)");
+    if (msgEl) { msgEl.style.color = "var(--red)"; msgEl.textContent = err; }
+    showToast(err);
+    return;
+  }
+  if (email === OWNER_ADMIN_EMAIL) {
+    const info = lang === "ar" ? "✅ هذا هو بريد الأدمن الرئيسي ومفعّل تلقائياً دائماً." : "✅ Owner Admin email is always authorized.";
+    if (msgEl) { msgEl.style.color = "var(--green)"; msgEl.textContent = info; }
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (msgEl) { msgEl.style.color = "var(--primary)"; msgEl.textContent = lang === "ar" ? "⏳ جاري الإضافة..." : "⏳ Saving..."; }
+  try {
+    await adminSaveAllowedUser({ email, label, active: true });
+    if (emailInp) emailInp.value = "";
+    if (labelInp) labelInp.value = "";
+    const ok = lang === "de"
+      ? `✅ ${email} freigeschaltet!`
+      : (lang === "ar" ? `✅ تمت إضافة وتفعيل (${email}) — يمكنه الدخول الآن بمساحته المستقلة!` : `✅ Authorized ${email} — ready to sign in!`);
+    if (msgEl) { msgEl.style.color = "var(--green)"; msgEl.textContent = ok; }
+    showToast(ok);
+  } catch (err) {
+    if (msgEl) { msgEl.style.color = "var(--red)"; msgEl.textContent = "❌ " + (err?.message || String(err)); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function adminToggleEmailActive(email, nextActive) {
+  if (!isCurrentUserAdmin) return;
+  try {
+    await adminSetAllowedUserActive(email, !!nextActive);
+    showToast(
+      nextActive
+        ? (lang === "ar" ? `▶️ تم إعادة تفعيل (${email})` : `▶️ Enabled ${email}`)
+        : (lang === "ar" ? `⏸️ تم إيقاف (${email}) مؤقتاً` : `⏸️ Paused ${email}`)
+    );
+  } catch (err) {
+    showToast("❌ " + (err?.message || String(err)));
+  }
+}
+
+async function adminDeleteEmail(email) {
+  if (!isCurrentUserAdmin) return;
+  const q = lang === "de"
+    ? `Zugang für ${email} wirklich entfernen?`
+    : (lang === "ar" ? `إزالة البريد (${email}) ومنعه من الدخول للتطبيق؟` : `Remove ${email} from the authorized list?`);
+  if (!confirm(q)) return;
+  try {
+    await adminDeleteAllowedUser(email);
+    showToast(lang === "ar" ? `🗑 تمت إزالة (${email}) من القائمة` : `🗑 Removed ${email}`);
+  } catch (err) {
+    showToast("❌ " + (err?.message || String(err)));
+  }
+}
+
+function copyAdminInviteMessage(email, label) {
+  const url = "https://er-flow-triage.cloud.run/";
+  const txt = lang === "de"
+    ? `Hallo ${label},\nDein Zugang zu ER-Flow Triage (Private Beta) wurde freigeschaltet ✅\n\n🔗 Link: ${url}\n📧 Freigeschaltete Google-E-Mail: ${email}\n\nJedes Konto hat einen 100% eigenen, getrennten Patientenbereich.`
+    : (lang === "ar"
+      ? `مرحباً ${label} 👋\nتم تفعيل صلاحية دخولك إلى تطبيق ER-Flow Triage (النسخة التجريبية الخاصة) ✅\n\n🔗 رابط الموقع: ${url}\n📧 سجّل الدخول بحساب Google التالي: ${email}\n\n🔒 ملاحظة: حسابك ومرضاك معزولون 100% ولا يظهرون لأي طبيب آخر.`
+      : `Hello ${label},\nYour access to ER-Flow Triage (Private Clinical Beta) is now active ✅\n\n🔗 App Link: ${url}\n📧 Sign in with Google using: ${email}\n\n🔒 Your patients and shift archives are 100% private and isolated to your account.`);
+  copyText(txt, lang === "ar" ? "📋 تم نسخ رسالة الدعوة جاهزة للإرسال عبر WhatsApp!" : "📋 Invitation message copied!");
 }
 
 async function handleGoogleSignIn(loginHintEmail = "") {
@@ -2196,7 +2528,6 @@ async function handleGoogleSignIn(loginHintEmail = "") {
           ? `✅ تم تسجيل الدخول (${user.email}) وتفعيل المزامنة الفورية!`
           : `✅ Signed in (${user.email})! Real-time sync active.`);
     }
-    showToast(lang === "de" ? "Mit Google angemeldet" : (lang === "ar" ? "تم تسجيل الدخول بحساب Google" : "Signed in with Google"));
   } catch (err) {
     const code = err?.code || "";
     if (msg) {
@@ -2213,9 +2544,13 @@ async function handleGoogleSignIn(loginHintEmail = "") {
 async function handleSignOut() {
   await signOutUser();
   cloudUser = null;
+  isCurrentUserAdmin = false;
+  await wipeLocalAccountState();
   updateSyncBadge("local");
   renderCloudAuthUI();
-  showToast(lang === "ar" ? "تم تسجيل الخروج — بياناتك محفوظة محلياً" : "Signed out — local data kept safely");
+  clearGateDenied();
+  setAuthLocked(true);
+  showToast(lang === "de" ? "Abgemeldet & lokale Sitzung geleert" : (lang === "ar" ? "تم تسجيل الخروج ومسح الجلسة المحلية بأمان" : "Signed out & local session cleared safely"));
 }
 
 async function forceCloudSync() {
@@ -3067,6 +3402,7 @@ document.addEventListener("keydown", (e) => {
   if (["input", "textarea", "select"].includes(tag)) return;
   if (document.querySelector(".modal-backdrop.open")) return;
 
+  if (document.body.classList.contains("auth-locked")) return;
   if (e.key === "/") { e.preventDefault(); document.getElementById("searchInput")?.focus(); }
   else if (e.key.toLowerCase() === "n") { e.preventDefault(); openAddModal(); }
   else if (e.key.toLowerCase() === "s") { e.preventDefault(); smartIntake.open(); }
@@ -3086,6 +3422,12 @@ window.addEventListener("offline", () => {
 
 // ===================== BOOTSTRAP =====================
 async function init() {
+  // Show Brand Splash for at least 1.65s so user sees the ER-Flow identity first
+  setTimeout(() => {
+    splashMinElapsed = true;
+    maybeHideSplash(false);
+  }, 1650);
+
   // Register offline PWA service worker safely
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -3107,74 +3449,144 @@ async function init() {
   document.getElementById("viewCardsBtn")?.classList.toggle("active", viewType === "cards");
   document.getElementById("viewTableBtn")?.classList.toggle("active", viewType === "table");
 
-  const storedTpls = await localDB.getAllTemplates();
-  storedTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
-
-  shiftArchives = await localDB.getAllArchives();
-
-  const storedPatients = await localDB.getAllPatients();
-  const demoSeeded = await localDB.hasInitializedDemoFlag();
-  if (storedPatients.length) {
-    patients = storedPatients;
-  } else if (!demoSeeded) {
-    patients = getDemoPatients();
-    await localDB.replaceAllPatients(patients);
-    await localDB.setInitializedDemoFlag();
-  }
-
+  // Keep workspace locked and clinical memory empty until invite-only auth succeeds
+  patients = [];
+  shiftArchives = [];
+  customTemplates = {};
+  setAuthLocked(true);
   applyUiMode(uiMode, false);
   setLanguage(lang, false);
 
-  // Check if opened via an incoming Shift Transfer link (?handoff=ERFLOW4:... or ERFLOW3:...)
+  // Stash incoming QR / Shift Transfer link (?handoff=...) until authorized clinician signs in
   const urlParams = new URLSearchParams(window.location.search);
   const handoffParam = urlParams.get("handoff");
   if (handoffParam && (handoffParam.startsWith("ERFLOW4:") || handoffParam.startsWith("ERFLOW3:"))) {
     window.history.replaceState({}, document.title, window.location.pathname);
-    setTimeout(() => importShiftTransferFromBox(handoffParam), 400);
+    pendingHandoffParam = handoffParam;
   }
 
-  // Initialize Firebase Firestore + Auth (gracefully degrades to IndexedDB-only if offline)
+  // Initialize Firebase Auth + Firestore Enterprise (strict server-side invite-only allowlist)
   const fbInfo = await initFirebase();
   if (fbInfo.ready) {
     observeAuth({
       onSignedIn: async (user) => {
-        const emailLower = String(user?.email || "").toLowerCase();
+        const emailLower = normalizeEmail(user?.email || "");
+        setGateStatus(
+          lang === "de"
+            ? "⏳ Zugangs-Berechtigung wird geprüft..."
+            : (lang === "ar" ? "⏳ جاري التحقق من صلاحية بريدك الإلكتروني..." : "⏳ Verifying your email access..."),
+          "var(--primary)"
+        );
+
+        // 1. Server-side invite-only allowlist check (Admin + /allowedUsers/{emailLower})
+        const access = await checkUserAccess(user);
+        if (!access.allowed) {
+          await signOutUser();
+          cloudUser = null;
+          isCurrentUserAdmin = false;
+          await wipeLocalAccountState();
+          updateSyncBadge("local");
+          renderCloudAuthUI();
+          setAuthLocked(true);
+          setGateStatus("");
+          showGateDenied(user?.email || emailLower, access.reason || "not_invited");
+          authResolved = true;
+          maybeHideSplash(false);
+          return false;
+        }
+
+        // 2. Optional per-device Google account lock check (if enabled by user on this device)
         const savedList = loadSavedGoogleAccounts();
         if (isGoogleAccountLockEnabled() && savedList.length > 0 && emailLower && !savedList.some((a) => a.email.toLowerCase() === emailLower)) {
           await signOutUser();
           cloudUser = null;
+          isCurrentUserAdmin = false;
+          await wipeLocalAccountState();
           updateSyncBadge("local");
           renderCloudAuthUI();
+          setAuthLocked(true);
           const errText = lang === "de"
-            ? `⛔ Konto (${user.email}) ist nicht in deiner erlaubten Google-Kontoliste.`
+            ? `⛔ Konto (${user.email}) ist nicht in deiner lokalen Kontoliste.`
             : (lang === "ar"
-              ? `⛔ الحساب (${user.email}) غير مدرج ضمن حسابات Google المسموحة في قائمتك.`
-              : `⛔ Account (${user.email}) is not in your allowed Google accounts list.`);
-          const msgEl = document.getElementById("cloudStatusMsg");
-          if (msgEl) { msgEl.style.color = "var(--red)"; msgEl.textContent = errText; }
-          showToast(errText);
+              ? `⛔ الحساب (${user.email}) غير مدرج ضمن قائمة حسابات هذا الجهاز.`
+              : `⛔ Account (${user.email}) is not in this device's allowed accounts list.`);
+          setGateStatus(errText, "var(--red)");
+          authResolved = true;
+          maybeHideSplash(false);
           return false;
         }
+
+        // 3. Strict Per-Account Local Isolation (NEVER leak IndexedDB data across different emails!)
+        const prevUid = localStorage.getItem(ACTIVE_UID_KEY);
+        const sameReturningAccount = prevUid && prevUid === user.uid;
+        if (!sameReturningAccount) {
+          patients = [];
+          shiftArchives = [];
+          customTemplates = {};
+          selectedPatientId = null;
+          await localDB.clearAllUserData();
+          localStorage.setItem(ACTIVE_UID_KEY, user.uid);
+        } else {
+          // Same returning clinician on same device: load offline cache to merge any offline edits
+          const storedTpls = await localDB.getAllTemplates();
+          customTemplates = {};
+          storedTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
+          shiftArchives = await localDB.getAllArchives();
+          patients = await localDB.getAllPatients();
+        }
+
         if (emailLower) {
           addSavedGoogleAccount(emailLower, user.displayName || "", true);
         }
+
         cloudUser = user;
+        isCurrentUserAdmin = !!access.isAdmin || isAdminUser(user);
+        clearGateDenied();
+        setAuthLocked(false);
         updateSyncBadge("syncing");
+        const syncBadgeEl = document.getElementById("syncBadge");
+        if (syncBadgeEl) syncBadgeEl.title = user.email || "";
         renderCloudAuthUI();
-        try {
-          await mergeLocalToCloud({
-            patients,
-            archives: shiftArchives,
-            templates: Object.values(customTemplates).map(templateToStorage)
-          });
-        } catch (err) {
-          console.warn("Merge warning:", err);
+        populateComplaintSelects();
+        renderBoard();
+
+        authResolved = true;
+        maybeHideSplash(false);
+
+        if (sameReturningAccount && (patients.length || shiftArchives.length || Object.keys(customTemplates).length)) {
+          try {
+            await mergeLocalToCloud({
+              patients,
+              archives: shiftArchives,
+              templates: Object.values(customTemplates).map(templateToStorage)
+            });
+          } catch (err) {
+            console.warn("Merge warning:", err);
+          }
         }
+
+        // Trigger any stashed QR shift handoff link now that this doctor is authenticated
+        if (pendingHandoffParam) {
+          const code = pendingHandoffParam;
+          pendingHandoffParam = null;
+          setTimeout(() => importShiftTransferFromBox(code), 450);
+        }
+
+        return true;
       },
-      onSignedOut: () => {
+      onSignedOut: async () => {
+        const hadUser = !!cloudUser;
         cloudUser = null;
+        isCurrentUserAdmin = false;
+        stopAdminListener();
+        if (hadUser) {
+          await wipeLocalAccountState();
+        }
         updateSyncBadge("local");
         renderCloudAuthUI();
+        setAuthLocked(true);
+        authResolved = true;
+        maybeHideSplash(false);
       },
       onPatientsSnapshot: async (remotePatients, fromCache) => {
         patients = remotePatients;
@@ -3214,16 +3626,34 @@ async function init() {
         await localDB.saveSettings({ uiMode, lang, theme, viewType, updatedAt: remotePrefs.updatedAt || Date.now() });
       },
       onStatus: (st) => updateSyncBadge(st),
-      onError: () => updateSyncBadge("error")
+      onError: async (err) => {
+        updateSyncBadge("error");
+        // If Admin paused/revoked this clinician mid-session, Firestore returns permission-denied
+        if (err?.code === "permission-denied" && cloudUser && !isCurrentUserAdmin) {
+          const email = cloudUser.email || "";
+          await signOutUser();
+          cloudUser = null;
+          isCurrentUserAdmin = false;
+          await wipeLocalAccountState();
+          setAuthLocked(true);
+          showGateDenied(email, "paused");
+        }
+      }
     });
   } else {
-    updateSyncBadge("local");
+    updateSyncBadge("offline");
+    setAuthLocked(true);
+    showGateDenied("", "offline_unverified");
+    authResolved = true;
+    maybeHideSplash(false);
   }
 
-  // Refresh timers, LOS, and optional overdue alerts every 30s
+  // Refresh timers, LOS, and optional overdue alerts every 30s (only when unlocked)
   setInterval(() => {
-    renderBoard();
-    checkOverdueAudioAlerts();
+    if (!document.body.classList.contains("auth-locked")) {
+      renderBoard();
+      checkOverdueAudioAlerts();
+    }
   }, 30000);
 }
 
@@ -3231,6 +3661,15 @@ async function init() {
 window.ERFlow = {
   t,
   copyText,
+  dismissSplash,
+  handleGateSignIn,
+  retryGateSignIn,
+  copyDeniedEmail,
+  openAdminModal,
+  adminAddAllowedEmail,
+  adminToggleEmailActive,
+  adminDeleteEmail,
+  copyAdminInviteMessage,
   setUiMode: (m) => applyUiMode(m, true),
   setViewType,
   toggleLanguage,
