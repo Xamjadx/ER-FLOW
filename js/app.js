@@ -1974,6 +1974,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/") { e.preventDefault(); document.getElementById("searchInput")?.focus(); }
   else if (e.key.toLowerCase() === "n") { e.preventDefault(); openAddModal(); }
   else if (e.key.toLowerCase() === "s") { e.preventDefault(); smartIntake.open(); }
+  else if (e.key.toLowerCase() === "v") { e.preventDefault(); smartIntake.openWithVoice(); }
   else if (e.key.toLowerCase() === "c") { e.preventDefault(); calcs.openCalcModal(); }
   else if (e.key.toLowerCase() === "a") { e.preventDefault(); openArchivesModal(); }
   else if (e.key.toLowerCase() === "b") { e.preventDefault(); codeBlue.open(); }

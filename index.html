@@ -10,7 +10,7 @@
   <title>نبض الطوارئ | ER-Flow Command</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M8 34h12l6-16 8 30 6-14h16' fill='none' stroke='%23ef4444' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/styles.css?v=3.2" />
+  <link rel="stylesheet" href="css/styles.css?v=3.3" />
 </head>
 <body class="mode-simple">
 
@@ -41,8 +41,9 @@
         <span id="syncText">محلي (IndexedDB)</span>
       </button>
 
-      <!-- Prominent Smart Scan (Photo OCR / Free Text) Button — Visible in Simple & Pro -->
+      <!-- Prominent Smart Scan & Direct Voice Dictation Buttons — Visible in Simple & Pro -->
       <button class="btn btn-sm btn-success" onclick="ERFlow.smartIntake.open()" data-i18n="btnSmartScan">📷 مسح ذكي</button>
+      <button id="topVoiceBtn" class="btn btn-sm btn-purple" onclick="ERFlow.smartIntake.openWithVoice()" data-i18n="btnVoiceTop">🎙️ إملاء صوتي</button>
 
       <!-- Pro Mode Direct Buttons -->
       <button class="btn btn-sm btn-danger pro-only" onclick="ERFlow.codeBlue.open()" data-i18n="btnCodeBlue">🚨 Code Blue</button>
@@ -776,11 +777,18 @@
         <!-- Step 1B: Free Clinical Text / Voice Dictation -->
         <div class="guide-section" style="margin-bottom:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
-            <h4 style="margin:0;">📝 2) أو اكتب / الصق نصاً حراً (مريض واحد أو عدة مرضى — افصل بينهم بـ <code>---</code>)</h4>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" id="smartVoiceBtn" class="btn btn-sm" onclick="ERFlow.smartIntake.toggleVoiceDictation()">🎙️ إملاء صوتي</button>
+            <h4 style="margin:0;">📝 2) أو اكتب / الصق نصاً حراً أو أملِ بالصوت (افصل بين المرضى بـ <code>---</code>)</h4>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <select id="smartVoiceLang" class="btn btn-sm" style="padding:4px 8px;" title="Voice Dictation Language">
+                <option value="ar-SA">🇸🇦 عربي (AR)</option>
+                <option value="en-US">🇬🇧 English (EN)</option>
+              </select>
+              <button type="button" id="smartVoiceBtn" class="btn btn-sm btn-purple" onclick="ERFlow.smartIntake.toggleVoiceDictation()">🎙️ إملاء صوتي</button>
               <button type="button" class="btn btn-sm" onclick="ERFlow.smartIntake.fillSampleText()">🧪 مثال سريع (مريضان)</button>
             </div>
+          </div>
+          <div id="smartVoiceLiveBar" style="display:none;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;margin-bottom:8px;background:var(--red-bg);border:1px solid var(--red-border);color:var(--red);font-size:12.5px;font-weight:700;">
+            <span id="smartVoiceInterimText">🔴 جاري الاستماع...</span>
           </div>
           <textarea id="smartFreeText" class="sbar-box" style="min-height:130px;" placeholder="مثال: Resus 2 M/64 ضغط 86/52 نبض 126 أكسجين 89% حرارة 39.1 اشتباه Sepsis أعطي 1L NS و Ceftriaxone 2g مطلوب VBG + Blood cultures + استشارة ICU"></textarea>
         </div>
@@ -798,6 +806,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js?v=3.2"></script>
+  <script type="module" src="js/app.js?v=3.3"></script>
 </body>
 </html>

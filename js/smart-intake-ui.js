@@ -114,55 +114,111 @@ export function createSmartIntakeController(ctx) {
     ctx.showToast(lang() === "ar" ? "تم إدراج مثال لملاحظات مريضَين — اضغط «تحليل فوري» لتجربته" : "Inserted 2-patient sample note — click Instant Parse!");
   }
 
+  function openWithVoice() {
+    open();
+    setTimeout(() => {
+      document.getElementById("smartFreeText")?.focus();
+      if (!isDictating) toggleVoiceDictation();
+    }, 120);
+  }
+
+  function updateVoiceUiState(active, interimText = "") {
+    const btn = document.getElementById("smartVoiceBtn");
+    const topBtn = document.getElementById("topVoiceBtn");
+    const liveBar = document.getElementById("smartVoiceLiveBar");
+    const liveTxt = document.getElementById("smartVoiceInterimText");
+    if (btn) {
+      btn.classList.toggle("btn-danger", active);
+      btn.textContent = active
+        ? (lang() === "ar" ? "⏹️ إيقاف وتحليل تلقائي" : "⏹️ Stop & Auto-Parse")
+        : (lang() === "ar" ? "🎙️ إملاء صوتي" : "🎙️ Voice Dictate");
+    }
+    if (topBtn) {
+      topBtn.classList.toggle("btn-danger", active);
+      topBtn.classList.toggle("btn-purple", !active);
+    }
+    if (liveBar) liveBar.style.display = active ? "flex" : "none";
+    if (liveTxt) {
+      liveTxt.textContent = interimText
+        ? interimText
+        : (lang() === "ar" ? "🔴 جاري الاستماع... تحدث الآن (مثال: سرير 4 ذكر 55 سنة ضغط 150 على 90 ألم صدر...)" : "🔴 Listening... speak now (e.g. Bed 4, 55yo male, BP 150/90, chest pain...)");
+    }
+  }
+
   function toggleVoiceDictation() {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const btn = document.getElementById("smartVoiceBtn");
+    const statusEl = document.getElementById("smartStatusMsg");
     if (!SpeechRec) {
-      ctx.showToast(lang() === "ar" ? "الإملاء الصوتي غير مدعوم في هذا المتصفح (جرب Chrome/Safari)" : "Voice dictation not supported in this browser");
+      const msg = lang() === "ar"
+        ? "⚠️ المتصفح لا يدعم الإملاء الصوتي المباشر (جرّب Chrome أو Safari على الجوال، أو استخدم زر الميكروفون في لوحة مفاتيح هاتفك داخل صندوق النص)."
+        : "⚠️ Direct browser dictation unavailable here (use Chrome/Safari or your phone keyboard microphone inside the text box).";
+      if (statusEl) { statusEl.style.color = "var(--yellow)"; statusEl.textContent = msg; }
+      ctx.showToast(lang() === "ar" ? "استخدم ميكروفون لوحة المفاتيح أو Chrome/Safari" : "Use Chrome/Safari or keyboard mic");
+      document.getElementById("smartFreeText")?.focus();
       return;
     }
+
     if (isDictating && recognition) {
       recognition.stop();
       return;
     }
+
+    let capturedAnything = false;
+    const chosenVoiceLang = document.getElementById("smartVoiceLang")?.value || (lang() === "ar" ? "ar-SA" : "en-US");
+
     recognition = new SpeechRec();
-    recognition.lang = lang() === "ar" ? "ar-SA" : "en-US";
+    recognition.lang = chosenVoiceLang;
     recognition.continuous = true;
-    recognition.interimResults = false;
+    recognition.interimResults = true;
 
     recognition.onstart = () => {
       isDictating = true;
-      if (btn) {
-        btn.classList.add("btn-danger");
-        btn.textContent = lang() === "ar" ? "⏹️ إيقاف الإملاء..." : "⏹️ Stop Dictation...";
-      }
+      updateVoiceUiState(true);
     };
+
     recognition.onresult = (event) => {
       const ta = document.getElementById("smartFreeText");
       if (!ta) return;
-      let added = "";
+      let finalChunk = "";
+      let interimChunk = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) added += event.results[i][0].transcript + " ";
+        const tr = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalChunk += tr + " ";
+        else interimChunk += tr;
       }
-      if (added.trim()) {
-        ta.value = ta.value ? `${ta.value}\n${added.trim()}` : added.trim();
+      if (finalChunk.trim()) {
+        capturedAnything = true;
+        ta.value = ta.value ? `${ta.value}\n${finalChunk.trim()}` : finalChunk.trim();
       }
+      updateVoiceUiState(true, interimChunk.trim());
     };
-    recognition.onerror = () => {
+
+    recognition.onerror = (ev) => {
       isDictating = false;
-      if (btn) {
-        btn.classList.remove("btn-danger");
-        btn.textContent = lang() === "ar" ? "🎙️ إملاء صوتي" : "🎙️ Voice Dictate";
+      updateVoiceUiState(false);
+      if (ev?.error === "not-allowed" && statusEl) {
+        statusEl.style.color = "var(--red)";
+        statusEl.textContent = lang() === "ar"
+          ? "⚠️ يرجى السماح بصلاحية الميكروفون في المتصفح لتشغيل الإملاء الصوتي."
+          : "⚠️ Please allow microphone permission in your browser to use voice dictation.";
       }
     };
+
     recognition.onend = () => {
       isDictating = false;
-      if (btn) {
-        btn.classList.remove("btn-danger");
-        btn.textContent = lang() === "ar" ? "🎙️ إملاء صوتي" : "🎙️ Voice Dictate";
+      updateVoiceUiState(false);
+      const taVal = (document.getElementById("smartFreeText")?.value || "").trim();
+      if (capturedAnything && taVal) {
+        runOfflineParse();
       }
     };
-    recognition.start();
+
+    try {
+      recognition.start();
+    } catch {
+      isDictating = false;
+      updateVoiceUiState(false);
+    }
   }
 
   function runOfflineParse() {
@@ -432,6 +488,7 @@ export function createSmartIntakeController(ctx) {
 
   return {
     open,
+    openWithVoice,
     toggleKeyPanel,
     saveKeyFromInput,
     handleImageSelected,
