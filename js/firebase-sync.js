@@ -1,0 +1,515 @@
+// Firebase Auth (Google Sign-In popup) + Firestore Enterprise real-time sync engine
+// Uses per-user isolated subcollections (/users/{uid}/patients, /users/{uid}/shiftArchives,
+// /users/{uid}/customTemplates) and /userSettings/{uid} to prevent cross-user ID collisions.
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  collection,
+  doc,
+  setDoc,
+  deleteDoc,
+  getDocs,
+  getDocFromServer,
+  onSnapshot
+} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+export const OperationType = {
+  CREATE: "create",
+  UPDATE: "update",
+  DELETE: "delete",
+  LIST: "list",
+  GET: "get",
+  WRITE: "write"
+};
+
+const MAX_TS = 4102444800000; // 2100-01-01T00:00:00Z
+
+let app = null;
+let auth = null;
+let db = null;
+let firebaseReady = false;
+let unsubscribers = [];
+
+function clampInt(val, min, max, fallback) {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function clampTs(val, fallback = Date.now()) {
+  return clampInt(val, 1, MAX_TS, Math.min(MAX_TS, Math.max(1, Math.round(fallback))));
+}
+
+function safeDocId(raw, prefix) {
+  const clean = String(raw || "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
+  return clean || `${prefix}_${Date.now()}`;
+}
+
+export function handleFirestoreError(error, operationType, path) {
+  const u = auth?.currentUser;
+  const errInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    operationType,
+    path,
+    authInfo: {
+      userId: u?.uid || null,
+      email: u?.email || null,
+      emailVerified: u?.emailVerified ?? null,
+      isAnonymous: u?.isAnonymous ?? null,
+      tenantId: u?.tenantId || null,
+      providerInfo: u?.providerData?.map((p) => ({ providerId: p.providerId, email: p.email })) || []
+    }
+  };
+  console.error("Firestore Error: ", JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+function sanitizePatientForFirestore(p, uid, existingCreatedAt = null) {
+  const now = Date.now();
+  const createdAt = clampTs(existingCreatedAt || p.createdAt, now);
+  const updatedAt = Math.max(createdAt, clampTs(p.updatedAt, now));
+
+  const vitals = (Array.isArray(p.vitalsHistory) ? p.vitalsHistory : []).slice(-120).map((v) => ({
+    ts: clampTs(v.ts, now),
+    sbp: String(v.sbp ?? "").slice(0, 10),
+    dbp: String(v.dbp ?? "").slice(0, 10),
+    hr: String(v.hr ?? "").slice(0, 10),
+    rr: String(v.rr ?? "").slice(0, 10),
+    spo2: String(v.spo2 ?? "").slice(0, 10),
+    temp: String(v.temp ?? "").slice(0, 10),
+    o2: v.o2 === "yes" ? "yes" : "no",
+    avpu: ["A", "C", "V", "P", "U"].includes(v.avpu) ? v.avpu : "A",
+    rbs: String(v.rbs ?? "").slice(0, 10),
+    news2: clampInt(v.news2, 0, 30, 0),
+    qsofa: clampInt(v.qsofa, 0, 3, 0),
+    map: v.map !== null && v.map !== undefined ? Math.round(Number(v.map)) : null,
+    shockIndex: v.shockIndex !== null && v.shockIndex !== undefined ? Math.round(Number(v.shockIndex) * 100) / 100 : null,
+    hasRedSingle: !!v.hasRedSingle,
+    alerts: Array.isArray(v.alerts) ? v.alerts.slice(0, 12) : []
+  }));
+
+  const tasks = (Array.isArray(p.tasks) ? p.tasks : []).slice(0, 100).map((tk) => ({
+    id: String(tk.id || "t-" + now).slice(0, 60),
+    text: String(tk.text || "").slice(0, 300),
+    done: !!tk.done
+  }));
+
+  const checkedItems = (Array.isArray(p.checkedItems) ? p.checkedItems : [])
+    .slice(0, 100)
+    .map((x) => String(x).slice(0, 200));
+
+  return {
+    ownerId: uid,
+    bed: String(p.bed || "Bed").slice(0, 60) || "Bed",
+    age: String(p.age ?? "").slice(0, 12),
+    sex: p.sex === "F" ? "F" : "M",
+    status: ["red", "yellow", "green", "gray"].includes(p.status) ? p.status : "yellow",
+    complaint: String(p.complaint || "__custom__").slice(0, 80) || "__custom__",
+    customComplaint: String(p.customComplaint || "").slice(0, 200),
+    workingDx: String(p.workingDx || "").slice(0, 200),
+    disposition: String(p.disposition || "workup").slice(0, 40),
+    consultTeam: String(p.consultTeam || "none").slice(0, 40),
+    givenMeds: String(p.givenMeds || "").slice(0, 800),
+    contingency: String(p.contingency || "").slice(0, 800),
+    intervalMin: clampInt(p.intervalMin, 5, 240, 30),
+    createdAt,
+    updatedAt,
+    notes: String(p.notes || "").slice(0, 5000),
+    vitalsHistory: vitals,
+    checkedItems,
+    tasks
+  };
+}
+
+function sanitizeArchiveForFirestore(a, uid, existingArchivedAt = null) {
+  const now = Date.now();
+  const safePatients = (Array.isArray(a.patients) ? a.patients : []).slice(0, 150).map((p) => ({
+    id: String(p.id || "").slice(0, 80),
+    bed: String(p.bed || "").slice(0, 60),
+    age: String(p.age ?? "").slice(0, 12),
+    sex: p.sex === "F" ? "F" : "M",
+    status: ["red", "yellow", "green", "gray"].includes(p.status) ? p.status : "gray",
+    complaint: String(p.complaint || "").slice(0, 80),
+    customComplaint: String(p.customComplaint || "").slice(0, 200),
+    workingDx: String(p.workingDx || "").slice(0, 200),
+    disposition: String(p.disposition || "workup").slice(0, 40),
+    consultTeam: String(p.consultTeam || "none").slice(0, 40),
+    givenMeds: String(p.givenMeds || "").slice(0, 800),
+    contingency: String(p.contingency || "").slice(0, 800),
+    notes: String(p.notes || "").slice(0, 2000),
+    createdAt: clampTs(p.createdAt, now),
+    intervalMin: clampInt(p.intervalMin, 5, 240, 30),
+    vitalsHistory: Array.isArray(p.vitalsHistory) ? p.vitalsHistory.slice(-15) : [],
+    checkedItems: Array.isArray(p.checkedItems) ? p.checkedItems.slice(0, 40) : [],
+    tasks: Array.isArray(p.tasks) ? p.tasks.slice(0, 40) : []
+  }));
+
+  // Compute counts directly from safePatients so counts sum === patientCount strictly
+  const counts = { red: 0, yellow: 0, green: 0, gray: 0 };
+  safePatients.forEach((p) => { counts[p.status]++; });
+
+  const avgRaw = Number(a.avgNews2);
+  const avgNews2 = Number.isFinite(avgRaw) ? Math.min(30, Math.max(0, Math.round(avgRaw * 10) / 10)) : 0;
+
+  return {
+    ownerId: uid,
+    title: String(a.title || "ER Shift").slice(0, 160) || "ER Shift",
+    archivedAt: clampTs(existingArchivedAt || a.archivedAt, now),
+    patientCount: safePatients.length,
+    counts,
+    avgNews2,
+    summary: String(a.summary || "").slice(0, 3000),
+    patients: safePatients
+  };
+}
+
+function sanitizeTemplateForFirestore(tpl, uid) {
+  const safeKey = safeDocId(tpl.key, "custom");
+  const nameAr = String(tpl.nameAr || tpl.name?.ar || "").slice(0, 160);
+  const nameEn = String(tpl.nameEn || tpl.name?.en || "").slice(0, 160);
+  return {
+    ownerId: uid,
+    key: safeKey,
+    nameAr: nameAr || nameEn || safeKey,
+    nameEn: nameEn || nameAr || safeKey,
+    redFlags: (Array.isArray(tpl.redFlags) ? tpl.redFlags : []).slice(0, 40).map((s) => String(s).slice(0, 200)),
+    history: (Array.isArray(tpl.history) ? tpl.history : []).slice(0, 40).map((s) => String(s).slice(0, 200)),
+    exam: (Array.isArray(tpl.exam) ? tpl.exam : []).slice(0, 40).map((s) => String(s).slice(0, 200)),
+    ddx: (Array.isArray(tpl.ddx) ? tpl.ddx : []).slice(0, 40).map((s) => String(s).slice(0, 140)),
+    orders: (Array.isArray(tpl.orders) ? tpl.orders : []).slice(0, 40).map((s) => String(s).slice(0, 200)),
+    updatedAt: clampTs(tpl.updatedAt, Date.now())
+  };
+}
+
+function sanitizeSettingsForFirestore(prefs, uid) {
+  return {
+    ownerId: uid,
+    uiMode: prefs.uiMode === "pro" ? "pro" : "simple",
+    lang: prefs.lang === "en" ? "en" : "ar",
+    theme: prefs.theme === "dark" ? "dark" : "light",
+    viewType: prefs.viewType === "table" ? "table" : "cards",
+    updatedAt: clampTs(prefs.updatedAt, Date.now())
+  };
+}
+
+export async function initFirebase() {
+  try {
+    const res = await fetch("./firebase-applet-config.json", { cache: "no-store" });
+    if (!res.ok) throw new Error("Missing firebase-applet-config.json");
+    const cfg = await res.json();
+    app = initializeApp(cfg);
+    auth = getAuth(app);
+    try {
+      db = initializeFirestore(
+        app,
+        { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) },
+        cfg.firestoreDatabaseId
+      );
+    } catch {
+      db = getFirestore(app, cfg.firestoreDatabaseId);
+    }
+    firebaseReady = true;
+    return { ready: true, projectId: cfg.projectId, databaseId: cfg.firestoreDatabaseId };
+  } catch (err) {
+    console.warn("Firebase offline/local-only mode:", err);
+    firebaseReady = false;
+    return { ready: false, error: err.message };
+  }
+}
+
+export function isFirebaseReady() {
+  return firebaseReady;
+}
+
+export function getCurrentUser() {
+  return auth?.currentUser || null;
+}
+
+export function isEmbeddedPreview() {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function getStandaloneBrowserUrl() {
+  const u = new URL(window.location.href);
+  if (u.hostname === "127.0.0.1") u.hostname = "localhost";
+  return u.toString();
+}
+
+export async function signInWithGoogle() {
+  if (!firebaseReady || !auth) throw new Error("Firebase is not initialized");
+  if (window.location.hostname === "127.0.0.1") {
+    const u = new URL(window.location.href);
+    u.hostname = "localhost";
+    window.location.replace(u.toString());
+    return null;
+  }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  const cred = await signInWithPopup(auth, provider);
+  return cred.user;
+}
+
+export async function signOutUser() {
+  stopListeners();
+  if (auth) await signOut(auth);
+}
+
+export function stopListeners() {
+  unsubscribers.forEach((u) => {
+    try { u(); } catch {}
+  });
+  unsubscribers = [];
+}
+
+export function observeAuth(callbacks) {
+  if (!firebaseReady || !auth) return () => {};
+  return onAuthStateChanged(auth, async (user) => {
+    stopListeners();
+    if (!user) {
+      callbacks.onSignedOut?.();
+      return;
+    }
+
+    callbacks.onSignedIn?.(user);
+    const uid = user.uid;
+
+    // Authenticated connectivity probe on user's own settings doc
+    try {
+      await getDocFromServer(doc(db, "userSettings", uid));
+    } catch (err) {
+      if (String(err?.message || "").toLowerCase().includes("the client is offline")) {
+        callbacks.onStatus?.("offline");
+      }
+    }
+
+    // 1. User-scoped Patients listener
+    const patientsCol = collection(db, "users", uid, "patients");
+    unsubscribers.push(
+      onSnapshot(
+        patientsCol,
+        (snap) => {
+          const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          callbacks.onPatientsSnapshot?.(items, snap.metadata.fromCache);
+        },
+        (err) => {
+          callbacks.onError?.(err);
+          try { handleFirestoreError(err, OperationType.LIST, `users/${uid}/patients`); } catch {}
+        }
+      )
+    );
+
+    // 2. User-scoped Shift Archives listener
+    const archivesCol = collection(db, "users", uid, "shiftArchives");
+    unsubscribers.push(
+      onSnapshot(
+        archivesCol,
+        (snap) => {
+          const items = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.archivedAt || 0) - (a.archivedAt || 0));
+          callbacks.onArchivesSnapshot?.(items);
+        },
+        (err) => {
+          callbacks.onError?.(err);
+          try { handleFirestoreError(err, OperationType.LIST, `users/${uid}/shiftArchives`); } catch {}
+        }
+      )
+    );
+
+    // 3. User-scoped Custom Templates listener
+    const tplsCol = collection(db, "users", uid, "customTemplates");
+    unsubscribers.push(
+      onSnapshot(
+        tplsCol,
+        (snap) => {
+          const items = snap.docs.map((d) => ({ key: d.id, ...d.data() }));
+          callbacks.onTemplatesSnapshot?.(items);
+        },
+        (err) => {
+          callbacks.onError?.(err);
+          try { handleFirestoreError(err, OperationType.LIST, `users/${uid}/customTemplates`); } catch {}
+        }
+      )
+    );
+
+    // 4. User Settings listener
+    const settingsRef = doc(db, "userSettings", uid);
+    unsubscribers.push(
+      onSnapshot(
+        settingsRef,
+        (snap) => {
+          if (snap.exists()) {
+            callbacks.onSettingsSnapshot?.(snap.data());
+          }
+        },
+        (err) => {
+          callbacks.onError?.(err);
+          try { handleFirestoreError(err, OperationType.GET, `userSettings/${uid}`); } catch {}
+        }
+      )
+    );
+  });
+}
+
+// Merge local IndexedDB data into user's own Firestore subcollections on sign-in
+export async function mergeLocalToCloud(localData) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+
+  const uid = user.uid;
+  try {
+    // Patients
+    const pSnap = await getDocs(collection(db, "users", uid, "patients"));
+    const remotePMap = new Map(pSnap.docs.map((d) => [d.id, d.data()]));
+    for (const p of localData.patients || []) {
+      const pid = safeDocId(p.id, "p");
+      if (pid.startsWith("demo-") && remotePMap.size > 0) continue;
+      const remote = remotePMap.get(pid);
+      if (!remote || (p.updatedAt || 0) > (remote.updatedAt || 0)) {
+        const payload = sanitizePatientForFirestore(p, uid, remote?.createdAt || null);
+        await setDoc(doc(db, "users", uid, "patients", pid), payload);
+      }
+    }
+
+    // Archives
+    const aSnap = await getDocs(collection(db, "users", uid, "shiftArchives"));
+    const remoteAMap = new Map(aSnap.docs.map((d) => [d.id, d.data()]));
+    for (const a of localData.archives || []) {
+      const aid = safeDocId(a.id, "arch");
+      if (!remoteAMap.has(aid)) {
+        const payload = sanitizeArchiveForFirestore(a, uid, null);
+        await setDoc(doc(db, "users", uid, "shiftArchives", aid), payload);
+      }
+    }
+
+    // Templates
+    const tSnap = await getDocs(collection(db, "users", uid, "customTemplates"));
+    const remoteTMap = new Map(tSnap.docs.map((d) => [d.id, d.data()]));
+    for (const tpl of localData.templates || []) {
+      const payload = sanitizeTemplateForFirestore(tpl, uid);
+      const remote = remoteTMap.get(payload.key);
+      if (!remote || (payload.updatedAt || 0) > (remote.updatedAt || 0)) {
+        await setDoc(doc(db, "users", uid, "customTemplates", payload.key), payload);
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/mergeLocalToCloud`);
+  }
+}
+
+export async function cloudSavePatient(p, existingCreatedAt = null) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+  const pid = safeDocId(p.id, "p");
+  const path = `users/${user.uid}/patients/${pid}`;
+  try {
+    await setDoc(doc(db, "users", user.uid, "patients", pid), sanitizePatientForFirestore(p, user.uid, existingCreatedAt));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function cloudUpsertPatients(list) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+  const uid = user.uid;
+  const colPath = `users/${uid}/patients`;
+  try {
+    const snap = await getDocs(collection(db, "users", uid, "patients"));
+    const remoteMap = new Map(snap.docs.map((d) => [d.id, d.data()]));
+    for (const p of list || []) {
+      const pid = safeDocId(p.id, "p");
+      const remote = remoteMap.get(pid);
+      const payload = sanitizePatientForFirestore(p, uid, remote?.createdAt || null);
+      await setDoc(doc(db, "users", uid, "patients", pid), payload);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, colPath);
+  }
+}
+
+export async function cloudDeletePatient(id) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+  const pid = safeDocId(id, "p");
+  const path = `users/${user.uid}/patients/${pid}`;
+  try {
+    await deleteDoc(doc(db, "users", user.uid, "patients", pid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function cloudSaveArchive(a) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+  const aid = safeDocId(a.id, "arch");
+  const path = `users/${user.uid}/shiftArchives/${aid}`;
+  try {
+    await setDoc(doc(db, "users", user.uid, "shiftArchives", aid), sanitizeArchiveForFirestore(a, user.uid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function cloudDeleteArchive(id) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+  const aid = safeDocId(id, "arch");
+  const path = `users/${user.uid}/shiftArchives/${aid}`;
+  try {
+    await deleteDoc(doc(db, "users", user.uid, "shiftArchives", aid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function cloudSaveTemplate(tpl) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+  const payload = sanitizeTemplateForFirestore(tpl, user.uid);
+  const path = `users/${user.uid}/customTemplates/${payload.key}`;
+  try {
+    await setDoc(doc(db, "users", user.uid, "customTemplates", payload.key), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function cloudDeleteTemplate(key) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+  const safeKey = safeDocId(key, "custom");
+  const path = `users/${user.uid}/customTemplates/${safeKey}`;
+  try {
+    await deleteDoc(doc(db, "users", user.uid, "customTemplates", safeKey));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function cloudSaveSettings(prefs) {
+  const user = auth?.currentUser;
+  if (!user || !db) return;
+  const path = `userSettings/${user.uid}`;
+  try {
+    await setDoc(doc(db, "userSettings", user.uid), sanitizeSettingsForFirestore(prefs, user.uid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}

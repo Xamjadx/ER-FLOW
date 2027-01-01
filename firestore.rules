@@ -1,0 +1,210 @@
+rules_version = '2';
+
+// Assumed Data Model (Zero-PHI Emergency Room Workflow App — ER-Flow Command):
+// 1. Subcollection users/{userId}/patients/{patientId}:
+//    ownerId (string, == userId, immutable, 1..128), bed (string, 1..60), age (string, 0..12),
+//    sex ('M'|'F'), status ('red'|'yellow'|'green'|'gray'), complaint (string, 1..80),
+//    customComplaint (string, 0..200), workingDx (string, 0..200), disposition (string, 0..40),
+//    consultTeam (string, 0..40), givenMeds (string, 0..800), contingency (string, 0..800),
+//    intervalMin (int, 5..240), createdAt (int, 1..4102444800000, immutable),
+//    updatedAt (int, >= createdAt, <= 4102444800000), notes (string, 0..5000),
+//    vitalsHistory (list, <= 120), checkedItems (list, <= 100), tasks (list, <= 100)
+// 2. Subcollection users/{userId}/shiftArchives/{archiveId}:
+//    ownerId (string, == userId, immutable, 1..128), title (string, 1..160),
+//    archivedAt (int, 1..4102444800000, immutable), patientCount (int, 0..150 == patients.size()),
+//    counts (map: red/yellow/green/gray ints 0..150, sum == patientCount),
+//    avgNews2 (number, 0..30), summary (string, 0..3000), patients (list, <= 150)
+// 3. Subcollection users/{userId}/customTemplates/{templateId}:
+//    ownerId (string, == userId, immutable, 1..128), key (string, == templateId, 1..80, immutable),
+//    nameAr (string, 0..160), nameEn (string, 0..160, at least one non-empty),
+//    redFlags/history/exam/ddx/orders (lists, <= 40), updatedAt (int, 1..4102444800000)
+// 4. Collection userSettings/{userId}:
+//    ownerId (string, == userId, immutable, 1..128), uiMode ('simple'|'pro'), lang ('ar'|'en'),
+//    theme ('light'|'dark'), viewType ('cards'|'table'), updatedAt (int, 1..4102444800000)
+//
+// Access Matrix (Strict Per-User Path Isolation — No Global ID Collisions):
+// - users/{userId}: denied (no user profile doc needed).
+// - users/{userId}/patients/{patientId}: get/list/delete: isOwner(userId);
+//   create: isOwner(userId) && ownerId == userId && isValidPatient;
+//   update: isOwner(userId) && immutable ['ownerId', 'createdAt'] && isValidPatient.
+// - users/{userId}/shiftArchives/{archiveId}: get/list/delete: isOwner(userId);
+//   create: isOwner(userId) && ownerId == userId && isValidShiftArchive;
+//   update: denied (write-once historical snapshot).
+// - users/{userId}/customTemplates/{templateId}: get/list/delete: isOwner(userId);
+//   create: isOwner(userId) && ownerId == userId && key == templateId && isValidCustomTemplate;
+//   update: isOwner(userId) && immutable ['ownerId', 'key'] && isValidCustomTemplate.
+// - userSettings/{userId}: get/delete: isOwner(userId); list: denied;
+//   create: isOwner(userId) && ownerId == userId && isValidUserSettings;
+//   update: isOwner(userId) && immutable ['ownerId'] && isValidUserSettings.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidEpochMs(val) {
+      return val is int && val >= 1 && val <= 4102444800000;
+    }
+
+    function isValidPatient(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'bed', 'age', 'sex', 'status', 'complaint', 'customComplaint',
+          'workingDx', 'disposition', 'consultTeam', 'givenMeds', 'contingency',
+          'intervalMin', 'createdAt', 'updatedAt', 'notes', 'vitalsHistory',
+          'checkedItems', 'tasks'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bed', 'age', 'sex', 'status', 'complaint', 'customComplaint',
+          'workingDx', 'disposition', 'consultTeam', 'givenMeds', 'contingency',
+          'intervalMin', 'createdAt', 'updatedAt', 'notes', 'vitalsHistory',
+          'checkedItems', 'tasks'
+        ])
+        && data.ownerId == userId
+        && isValidString(data.ownerId, 1, 128)
+        && isValidString(data.bed, 1, 60)
+        && isValidString(data.age, 0, 12)
+        && data.sex in ['M', 'F']
+        && data.status in ['red', 'yellow', 'green', 'gray']
+        && isValidString(data.complaint, 1, 80)
+        && isValidString(data.customComplaint, 0, 200)
+        && isValidString(data.workingDx, 0, 200)
+        && isValidString(data.disposition, 0, 40)
+        && isValidString(data.consultTeam, 0, 40)
+        && isValidString(data.givenMeds, 0, 800)
+        && isValidString(data.contingency, 0, 800)
+        && isValidInt(data.intervalMin, 5, 240)
+        && isValidEpochMs(data.createdAt)
+        && isValidEpochMs(data.updatedAt)
+        && data.updatedAt >= data.createdAt
+        && isValidString(data.notes, 0, 5000)
+        && data.vitalsHistory is list && data.vitalsHistory.size() <= 120
+        && data.checkedItems is list && data.checkedItems.size() <= 100
+        && data.tasks is list && data.tasks.size() <= 100;
+    }
+
+    function isValidCountsMap(counts, expectedTotal) {
+      return counts is map
+        && counts.keys().hasAll(['red', 'yellow', 'green', 'gray'])
+        && counts.keys().hasOnly(['red', 'yellow', 'green', 'gray'])
+        && isValidInt(counts.red, 0, 150)
+        && isValidInt(counts.yellow, 0, 150)
+        && isValidInt(counts.green, 0, 150)
+        && isValidInt(counts.gray, 0, 150)
+        && (counts.red + counts.yellow + counts.green + counts.gray) == expectedTotal;
+    }
+
+    function isValidShiftArchive(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'archivedAt', 'patientCount', 'counts', 'avgNews2', 'summary', 'patients'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'archivedAt', 'patientCount', 'counts', 'avgNews2', 'summary', 'patients'
+        ])
+        && data.ownerId == userId
+        && isValidString(data.ownerId, 1, 128)
+        && isValidString(data.title, 1, 160)
+        && isValidEpochMs(data.archivedAt)
+        && data.patients is list && data.patients.size() <= 150
+        && isValidInt(data.patientCount, 0, 150)
+        && data.patientCount == data.patients.size()
+        && isValidCountsMap(data.counts, data.patientCount)
+        && data.avgNews2 is number && data.avgNews2 >= 0 && data.avgNews2 <= 30
+        && isValidString(data.summary, 0, 3000);
+    }
+
+    function isValidCustomTemplate(data, userId, templateId) {
+      return data.keys().hasAll([
+          'ownerId', 'key', 'nameAr', 'nameEn', 'redFlags', 'history', 'exam', 'ddx', 'orders', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'key', 'nameAr', 'nameEn', 'redFlags', 'history', 'exam', 'ddx', 'orders', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isValidString(data.ownerId, 1, 128)
+        && isValidString(data.key, 1, 80)
+        && data.key == templateId
+        && isValidString(data.nameAr, 0, 160)
+        && isValidString(data.nameEn, 0, 160)
+        && (data.nameAr.size() > 0 || data.nameEn.size() > 0)
+        && data.redFlags is list && data.redFlags.size() <= 40
+        && data.history is list && data.history.size() <= 40
+        && data.exam is list && data.exam.size() <= 40
+        && data.ddx is list && data.ddx.size() <= 40
+        && data.orders is list && data.orders.size() <= 40
+        && isValidEpochMs(data.updatedAt);
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'uiMode', 'lang', 'theme', 'viewType', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'uiMode', 'lang', 'theme', 'viewType', 'updatedAt'])
+        && data.ownerId == userId
+        && isValidString(data.ownerId, 1, 128)
+        && data.uiMode in ['simple', 'pro']
+        && data.lang in ['ar', 'en']
+        && data.theme in ['light', 'dark']
+        && data.viewType in ['cards', 'table']
+        && isValidEpochMs(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /patients/{patientId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidPatient(request.resource.data, userId);
+        allow update: if isOwner(userId)
+          && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+          && isValidPatient(request.resource.data, userId);
+      }
+
+      match /shiftArchives/{archiveId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidShiftArchive(request.resource.data, userId);
+        allow update: if false;
+      }
+
+      match /customTemplates/{templateId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidCustomTemplate(request.resource.data, userId, templateId);
+        allow update: if isOwner(userId)
+          && areImmutableFieldsUnchanged(['ownerId', 'key'])
+          && isValidCustomTemplate(request.resource.data, userId, templateId);
+      }
+    }
+
+    match /userSettings/{userId} {
+      allow get, delete: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidUserSettings(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidUserSettings(request.resource.data, userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

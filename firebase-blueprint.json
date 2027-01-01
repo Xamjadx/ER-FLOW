@@ -1,0 +1,97 @@
+{
+  "entities": {
+    "Patient": {
+      "title": "ER Patient Case",
+      "description": "De-identified emergency room patient tracking record (bed/age/sex only, no PHI).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "bed": { "type": "string", "maxLength": 60 },
+        "age": { "type": "string", "maxLength": 12 },
+        "sex": { "type": "string", "pattern": "^(M|F)$" },
+        "status": { "type": "string", "pattern": "^(red|yellow|green|gray)$" },
+        "complaint": { "type": "string", "maxLength": 80 },
+        "customComplaint": { "type": "string", "maxLength": 200 },
+        "workingDx": { "type": "string", "maxLength": 200 },
+        "disposition": { "type": "string", "maxLength": 40 },
+        "consultTeam": { "type": "string", "maxLength": 40 },
+        "givenMeds": { "type": "string", "maxLength": 800 },
+        "contingency": { "type": "string", "maxLength": 800 },
+        "intervalMin": { "type": "integer" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 5000 },
+        "vitalsHistory": { "type": "array" },
+        "checkedItems": { "type": "array" },
+        "tasks": { "type": "array" }
+      },
+      "required": ["ownerId", "bed", "sex", "status", "complaint", "intervalMin", "createdAt", "updatedAt"]
+    },
+    "ShiftArchive": {
+      "title": "Archived ER Shift",
+      "description": "Snapshot of a completed ER shift for in-app review, analytics, and export.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "archivedAt": { "type": "integer" },
+        "patientCount": { "type": "integer" },
+        "counts": { "type": "object" },
+        "avgNews2": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "patients": { "type": "array" }
+      },
+      "required": ["ownerId", "title", "archivedAt", "patientCount", "counts", "avgNews2", "summary", "patients"]
+    },
+    "CustomTemplate": {
+      "title": "Custom Disease Clinical Template",
+      "description": "User-defined reusable clinical guide with red flags, history, exam, DDx, and quick orders.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "key": { "type": "string", "maxLength": 80 },
+        "nameAr": { "type": "string", "maxLength": 160 },
+        "nameEn": { "type": "string", "maxLength": 160 },
+        "redFlags": { "type": "array" },
+        "history": { "type": "array" },
+        "exam": { "type": "array" },
+        "ddx": { "type": "array" },
+        "orders": { "type": "array" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["ownerId", "key", "nameAr", "nameEn", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "Clinician UI Preferences",
+      "description": "Synced interface preferences (Simple vs Pro UI, theme, language, layout).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "uiMode": { "type": "string", "pattern": "^(simple|pro)$" },
+        "lang": { "type": "string", "pattern": "^(ar|en)$" },
+        "theme": { "type": "string", "pattern": "^(light|dark)$" },
+        "viewType": { "type": "string", "pattern": "^(cards|table)$" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["ownerId", "uiMode", "lang", "theme", "viewType", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/patients/{patientId}": {
+      "schema": "Patient",
+      "description": "Per-clinician isolated active ER shift patients."
+    },
+    "/users/{userId}/shiftArchives/{archiveId}": {
+      "schema": "ShiftArchive",
+      "description": "Per-clinician isolated completed ER shift archives."
+    },
+    "/users/{userId}/customTemplates/{templateId}": {
+      "schema": "CustomTemplate",
+      "description": "Per-clinician isolated custom clinical disease templates."
+    },
+    "/userSettings/{userId}": {
+      "schema": "UserSettings",
+      "description": "Clinician UI preferences keyed by Firebase Auth UID."
+    }
+  }
+}

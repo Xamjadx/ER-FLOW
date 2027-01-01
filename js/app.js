@@ -1,0 +1,1871 @@
+// Main ER-Flow Command v3 Application Controller
+import { I18N, DISPOSITIONS, CONSULT_TEAMS, CONTINGENCY_PRESETS, STATUS_META } from "./i18n.js";
+import { BUILTIN_GUIDES } from "./guides.js";
+import { calcScores, getLatestVitals, getRemainingMinutes, getLosMinutes, formatDuration, computeShiftAnalytics } from "./scoring.js";
+import { localDB } from "./db.js";
+import {
+  initFirebase,
+  isFirebaseReady,
+  getCurrentUser,
+  isEmbeddedPreview,
+  getStandaloneBrowserUrl,
+  signInWithGoogle,
+  signOutUser,
+  observeAuth,
+  mergeLocalToCloud,
+  cloudSavePatient,
+  cloudUpsertPatients,
+  cloudDeletePatient,
+  cloudSaveArchive,
+  cloudDeleteArchive,
+  cloudSaveTemplate,
+  cloudDeleteTemplate,
+  cloudSaveSettings
+} from "./firebase-sync.js";
+import { createCalculatorsController } from "./calculators.js";
+import { buildPatientHandover, buildShiftReport, exportPatientsCsv, printClinicalReport } from "./handover.js";
+
+// ===================== STATE =====================
+let lang = "ar";
+let uiMode = "simple"; // "simple" | "pro"
+let theme = "light";   // "light" | "dark"
+let viewType = "cards"; // "cards" | "table" (Pro mode)
+
+let patients = [];
+let shiftArchives = [];
+let customTemplates = {}; // keyed map: { [key]: { key, name: {ar, en}, redFlags, history, exam, ddx, orders, updatedAt } }
+let currentFilter = "all";
+let selectedPatientId = null;
+let handoverMode = "verbal";
+let handoverLang = "mix";
+let shiftReportMode = "verbal";
+let shiftReportLang = "mix";
+let activeReportPatients = null; // null = live patients, array = archive preview
+let activeReportTitle = "";
+let syncState = "local"; // local | connected | syncing | offline | error
+let cloudUser = null;
+let optionalAddExpanded = false;
+let toastTimer = null;
+
+function t(key) {
+  return (I18N[lang] && I18N[lang][key]) || I18N.ar[key] || key;
+}
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
+
+function escapeAttr(s) {
+  return String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;").replace(/\r/g, "").replace(/\n/g, "\\n");
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function copyText(txt, okMsg = "Copied") {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast(okMsg)).catch(() => fallbackCopy(txt, okMsg));
+  } else {
+    fallbackCopy(txt, okMsg);
+  }
+}
+
+function fallbackCopy(txt, okMsg) {
+  const ta = document.createElement("textarea");
+  ta.value = txt;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand("copy");
+  document.body.removeChild(ta);
+  showToast(okMsg);
+}
+
+function normalizeTemplateObj(raw) {
+  return {
+    isCustom: true,
+    key: raw.key,
+    name: { ar: raw.nameAr || raw.name?.ar || raw.nameEn || raw.key, en: raw.nameEn || raw.name?.en || raw.nameAr || raw.key },
+    redFlags: { ar: raw.redFlags?.ar || raw.redFlags || [], en: raw.redFlags?.en || raw.redFlags || [] },
+    history: { ar: raw.history?.ar || raw.history || [], en: raw.history?.en || raw.history || [] },
+    exam: { ar: raw.exam?.ar || raw.exam || [], en: raw.exam?.en || raw.exam || [] },
+    ddx: Array.isArray(raw.ddx) ? raw.ddx : [],
+    orders: { ar: raw.orders?.ar || raw.orders || [], en: raw.orders?.en || raw.orders || [] },
+    updatedAt: raw.updatedAt || Date.now()
+  };
+}
+
+function templateToStorage(g) {
+  return {
+    key: g.key,
+    nameAr: g.name.ar,
+    nameEn: g.name.en,
+    redFlags: g.redFlags.ar || [],
+    history: g.history.ar || [],
+    exam: g.exam.ar || [],
+    ddx: g.ddx || [],
+    orders: g.orders.ar || [],
+    updatedAt: g.updatedAt || Date.now()
+  };
+}
+
+function getAllGuides() {
+  return { ...BUILTIN_GUIDES, ...customTemplates };
+}
+
+function getGuideLabel(p) {
+  if (p.complaint === "__custom__") return p.customComplaint || (lang === "ar" ? "حالة مخصصة" : "Custom Condition");
+  const g = getAllGuides()[p.complaint];
+  if (!g) return p.customComplaint || p.complaint || "-";
+  return (g.name && (g.name[lang] || g.name.ar || g.name.en)) || p.complaint;
+}
+
+function getGuideLabelByLang(p, targetLang) {
+  if (p.complaint === "__custom__") return p.customComplaint || (targetLang === "en" ? "Custom Condition" : "حالة مخصصة");
+  const g = getAllGuides()[p.complaint];
+  if (!g) return p.customComplaint || p.complaint || "-";
+  return targetLang === "en" ? (g.name.en || g.name.ar) : (g.name.ar || g.name.en);
+}
+
+function getAlertText(a) {
+  if (typeof a === "string") return a;
+  return a[lang] || a.text || a.ar || a.en || "";
+}
+
+// ===================== DEMO DATA =====================
+function getDemoPatients() {
+  const now = Date.now();
+  const v1a = { ts: now - 42 * 60000, sbp: 88, dbp: 54, hr: 122, rr: 26, spo2: 90, temp: 38.9, o2: "yes", avpu: "C", rbs: "165" };
+  Object.assign(v1a, calcScores(v1a));
+
+  const v2a = { ts: now - 65 * 60000, sbp: 158, dbp: 94, hr: 108, rr: 22, spo2: 95, temp: 36.8, o2: "no", avpu: "A", rbs: "190" };
+  Object.assign(v2a, calcScores(v2a));
+  const v2b = { ts: now - 14 * 60000, sbp: 132, dbp: 82, hr: 84, rr: 17, spo2: 98, temp: 36.9, o2: "no", avpu: "A", rbs: "" };
+  Object.assign(v2b, calcScores(v2b));
+
+  const v3a = { ts: now - 38 * 60000, sbp: 118, dbp: 76, hr: 102, rr: 20, spo2: 97, temp: 38.2, o2: "no", avpu: "A", rbs: "" };
+  Object.assign(v3a, calcScores(v3a));
+
+  const v4a = { ts: now - 25 * 60000, sbp: 124, dbp: 78, hr: 78, rr: 16, spo2: 99, temp: 36.7, o2: "no", avpu: "A", rbs: "" };
+  Object.assign(v4a, calcScores(v4a));
+
+  return [
+    {
+      id: `demo-${now}-1`, bed: "Resus 1", age: "68", sex: "M", status: "red",
+      complaint: "fever_sepsis", customComplaint: "", workingDx: "Urosepsis / Septic Shock", disposition: "admit_icu",
+      consultTeam: "icu", givenMeds: "1L NS bolus, IV Piperacillin-Tazobactam 4.5g",
+      contingency: "إذا استمر الضغط أقل من 90 أو MAP < 65 بعد اللتر الثاني: ابدأ Noradrenaline وبلّغ الـ ICU فوراً",
+      intervalMin: 15, createdAt: now - 45 * 60000, updatedAt: now - 42 * 60000,
+      notes: "DM, HTN. Fever x2d with new confusion & hypotension.",
+      vitalsHistory: [v1a],
+      checkedItems: ["qSOFA ≥ 2 أو هبوط ضغط (SBP < 90 / MAP < 65)"],
+      tasks: [
+        { id: "t1", text: "2x Blood Cultures + Lactate sent", done: true },
+        { id: "t2", text: "Reassess BP/MAP after 2nd 500mL NS bolus", done: false },
+        { id: "t3", text: "Follow up VBG Lactate & ICU bed", done: false }
+      ]
+    },
+    {
+      id: `demo-${now}-2`, bed: "Bed 4", age: "54", sex: "M", status: "yellow",
+      complaint: "chest_pain", customComplaint: "", workingDx: "R/O NSTEMI", disposition: "pending_results",
+      consultTeam: "cardio", givenMeds: "Aspirin 300mg PO, SL GTN x1",
+      contingency: "If 2nd Troponin negative & pain-free: discharge with Cardiology f/u",
+      intervalMin: 30, createdAt: now - 70 * 60000, updatedAt: now - 14 * 60000,
+      notes: "Smoker, HTN. Central chest heaviness settled after GTN. ECG: no ST elevation.",
+      vitalsHistory: [v2a, v2b],
+      checkedItems: [],
+      tasks: [
+        { id: "t4", text: "12-Lead ECG done (NSR, no acute ST change)", done: true },
+        { id: "t5", text: "Chase 2nd hs-Troponin at 2h", done: false }
+      ]
+    },
+    {
+      id: `demo-${now}-3`, bed: "Obs 2", age: "29", sex: "F", status: "green",
+      complaint: "abd_pain", customComplaint: "", workingDx: "R/O Appendicitis vs Ovarian Cyst", disposition: "pending_results",
+      consultTeam: "gs", givenMeds: "IV Paracetamol 1g, 1L NS, Ondansetron 4mg",
+      contingency: "If U/S positive for appendicitis: keep NPO & refer General Surgery",
+      intervalMin: 60, createdAt: now - 80 * 60000, updatedAt: now - 38 * 60000,
+      notes: "RLQ pain improved after analgesia. Urine Beta-hCG negative.",
+      vitalsHistory: [v3a],
+      checkedItems: [],
+      tasks: [
+        { id: "t6", text: "Urine Beta-hCG (Negative)", done: true },
+        { id: "t7", text: "Review Pelvic/Abd Ultrasound report", done: false }
+      ]
+    },
+    {
+      id: `demo-${now}-4`, bed: "Wait 3", age: "36", sex: "M", status: "gray",
+      complaint: "renal_colic", customComplaint: "", workingDx: "Left Ureteric Colic", disposition: "discharge",
+      consultTeam: "none", givenMeds: "IM Diclofenac 75mg",
+      contingency: "If pain recurs or fever develops: CT KUB & Urology review",
+      intervalMin: 90, createdAt: now - 30 * 60000, updatedAt: now - 25 * 60000,
+      notes: "Pain-free after NSAID. Afebrile, stable vitals.",
+      vitalsHistory: [v4a],
+      checkedItems: [],
+      tasks: [{ id: "t8", text: "Check Urinalysis & Creatinine before discharge", done: false }]
+    }
+  ];
+}
+
+// ===================== SYNC & PERSISTENCE =====================
+function updateSyncBadge(state, customText) {
+  syncState = state;
+  const b = document.getElementById("syncBadge");
+  if (!b) return;
+  b.className = "sync-badge " + (state === "local" ? "" : state);
+  const labelMap = {
+    local: t("syncLocal"),
+    connected: t("syncConnected"),
+    syncing: t("syncSyncing"),
+    offline: t("syncOffline"),
+    error: t("syncError")
+  };
+  document.getElementById("syncText").textContent = customText || labelMap[state] || t("syncLocal");
+}
+
+async function savePrefs(syncRemote = true) {
+  const prefs = { uiMode, lang, theme, viewType, updatedAt: Date.now() };
+  await localDB.saveSettings(prefs);
+  if (syncRemote && cloudUser) {
+    cloudSaveSettings(prefs).catch(() => updateSyncBadge("error"));
+  }
+}
+
+async function persistPatientChange(p) {
+  p.updatedAt = Date.now();
+  await localDB.savePatient(p);
+  if (cloudUser) {
+    updateSyncBadge("syncing");
+    cloudSavePatient(p)
+      .then(() => updateSyncBadge(navigator.onLine ? "connected" : "offline"))
+      .catch(() => updateSyncBadge("error"));
+  }
+}
+
+async function persistPatientDelete(id) {
+  await localDB.deletePatient(id);
+  if (cloudUser) {
+    updateSyncBadge("syncing");
+    cloudDeletePatient(id)
+      .then(() => updateSyncBadge(navigator.onLine ? "connected" : "offline"))
+      .catch(() => updateSyncBadge("error"));
+  }
+}
+
+// ===================== UI MODE (SIMPLE vs PRO) & THEME =====================
+function applyUiMode(mode, persist = true) {
+  uiMode = mode === "pro" ? "pro" : "simple";
+  document.body.classList.toggle("mode-pro", uiMode === "pro");
+  document.body.classList.toggle("mode-simple", uiMode === "simple");
+
+  document.getElementById("btnModeSimple")?.classList.toggle("active", uiMode === "simple");
+  document.getElementById("btnModePro")?.classList.toggle("active", uiMode === "pro");
+
+  // Update title brevity for Simple vs Pro
+  const titleEl = document.getElementById("brandTitle");
+  if (titleEl) titleEl.textContent = uiMode === "pro" ? t("appTitleFull") : t("appTitle");
+
+  // In Simple mode, force cards layout
+  updateAddOptionalVisibility();
+  renderBoard();
+
+  if (persist) {
+    savePrefs(true);
+    showToast(uiMode === "pro"
+      ? (lang === "ar" ? "🎛️ تم التبديل للواجهة الاحترافية" : "🎛️ Switched to Professional Mode")
+      : (lang === "ar" ? "⚡ تم التبديل للواجهة البسيطة السريعة" : "⚡ Switched to Simple Fast Mode"));
+  }
+}
+
+function setViewType(vt) {
+  viewType = vt === "table" ? "table" : "cards";
+  document.getElementById("viewCardsBtn")?.classList.toggle("active", viewType === "cards");
+  document.getElementById("viewTableBtn")?.classList.toggle("active", viewType === "table");
+  savePrefs(true);
+  renderBoard();
+}
+
+function applyTheme(th, persist = true) {
+  theme = th === "dark" ? "dark" : "light";
+  document.body.classList.toggle("dark", theme === "dark");
+  const btn = document.getElementById("darkBtn");
+  if (btn) btn.textContent = theme === "dark" ? "☀️" : "🌙";
+  if (persist) savePrefs(true);
+}
+
+function toggleDark() {
+  applyTheme(theme === "dark" ? "light" : "dark", true);
+}
+
+function toggleSimpleMenu(ev) {
+  ev?.stopPropagation();
+  document.getElementById("simpleToolsMenu")?.classList.toggle("open");
+}
+
+function closeSimpleMenu() {
+  document.getElementById("simpleToolsMenu")?.classList.remove("open");
+}
+
+function updateAddOptionalVisibility() {
+  const sec = document.getElementById("addOptionalSection");
+  const btn = document.getElementById("toggleOptionalBtn");
+  if (!sec || !btn) return;
+  if (uiMode === "pro" || optionalAddExpanded) {
+    sec.style.display = "block";
+    btn.textContent = t("hideOptionalIntake");
+  } else {
+    sec.style.display = "none";
+    btn.textContent = t("toggleOptionalIntake");
+  }
+}
+
+function toggleOptionalAddFields() {
+  optionalAddExpanded = !optionalAddExpanded;
+  updateAddOptionalVisibility();
+}
+
+// ===================== LANGUAGE ENGINE =====================
+function toggleLanguage() {
+  setLanguage(lang === "ar" ? "en" : "ar", true);
+}
+
+function setLanguage(newLang, persist = true) {
+  lang = newLang === "en" ? "en" : "ar";
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+
+  const langBtn = document.getElementById("langToggleBtn");
+  if (langBtn) langBtn.textContent = lang === "ar" ? "EN" : "ع";
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    if (I18N[lang][key]) el.textContent = I18N[lang][key];
+  });
+  document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-html");
+    if (I18N[lang][key]) el.innerHTML = I18N[lang][key];
+  });
+
+  const titleEl = document.getElementById("brandTitle");
+  if (titleEl) titleEl.textContent = uiMode === "pro" ? t("appTitleFull") : t("appTitle");
+
+  document.getElementById("searchInput").placeholder = t("searchPlaceholder");
+  document.getElementById("fCustomComplaint").placeholder = t("customPlaceholder");
+  document.getElementById("dCustomComplaint").placeholder = t("customPlaceholder");
+  document.getElementById("fWorkingDx").placeholder = t("workingDxPlaceholder");
+  document.getElementById("dWorkingDx").placeholder = t("workingDxPlaceholder");
+  document.getElementById("fNotes").placeholder = t("notesPlaceholder");
+  document.getElementById("newTaskInput").placeholder = t("newTaskPlaceholder");
+  document.getElementById("hGivenMeds").placeholder = t("givenMedsPlaceholder");
+  document.getElementById("hContingency").placeholder = t("contingencyPlaceholder");
+  document.getElementById("archiveTitleInput").placeholder = t("archiveTitlePlaceholder");
+
+  document.getElementById("btnModeSimple").title = t("modeSimpleTip");
+  document.getElementById("btnModePro").title = t("modeProTip");
+
+  populateDynamicSelects();
+  updateSyncBadge(syncState);
+  updateAddOptionalVisibility();
+  renderBoard();
+  renderCloudAuthUI();
+
+  if (document.getElementById("detailModal").classList.contains("open") && selectedPatientId) {
+    const p = patients.find((x) => x.id === selectedPatientId);
+    if (p) refreshDetailModalContent(p);
+  }
+  if (document.getElementById("templatesModal").classList.contains("open")) renderCustomTemplatesList();
+  if (document.getElementById("archivesModal").classList.contains("open")) renderArchivesList();
+  if (document.getElementById("reportModal").classList.contains("open")) renderShiftReportText();
+  if (document.getElementById("calcModal").classList.contains("open")) calcs.renderAllCalculators();
+
+  if (persist) savePrefs(true);
+}
+
+function populateDynamicSelects() {
+  const prevSex = document.getElementById("fSex").value || "M";
+  document.getElementById("fSex").innerHTML = `<option value="M">${t("sexM")}</option><option value="F">${t("sexF")}</option>`;
+  document.getElementById("fSex").value = prevSex;
+
+  const prevSt = document.getElementById("fStatus").value || "yellow";
+  document.getElementById("fStatus").innerHTML = `
+    <option value="red">${t("st_red")} — ${t("st_red_full")}</option>
+    <option value="yellow">${t("st_yellow")} — ${t("st_yellow_full")}</option>
+    <option value="green">${t("st_green")} — ${t("st_green_full")}</option>
+    <option value="gray">${t("st_gray")} — ${t("st_gray_full")}</option>`;
+  document.getElementById("fStatus").value = prevSt;
+
+  const dispHtml = DISPOSITIONS.map((d) => `<option value="${d.key}">${d[lang]}</option>`).join("");
+  ["fDisposition", "hDisposition"].forEach((id) => {
+    const el = document.getElementById(id);
+    const val = el.value || "workup";
+    el.innerHTML = dispHtml;
+    el.value = val;
+  });
+
+  const teamHtml = CONSULT_TEAMS.map((c) => `<option value="${c.key}">${c[lang]}</option>`).join("");
+  const hTeam = document.getElementById("hConsultTeam");
+  const prevTeam = hTeam.value || "none";
+  hTeam.innerHTML = teamHtml;
+  hTeam.value = prevTeam;
+
+  populateComplaintSelects();
+
+  document.getElementById("contingencyChips").innerHTML = CONTINGENCY_PRESETS.map((c) =>
+    `<button class="order-btn" onclick="ERFlow.applyContingency('${escapeAttr(c[lang])}')">+ ${escapeHtml(c[lang])}</button>`
+  ).join("");
+}
+
+function populateComplaintSelects() {
+  const customKeys = Object.keys(customTemplates);
+  let html = "";
+  if (customKeys.length) {
+    html += `<optgroup label="${escapeHtml(t("groupCustom"))}">`;
+    customKeys.forEach((k) => {
+      const g = customTemplates[k];
+      html += `<option value="${k}">⭐ ${escapeHtml(g.name[lang] || g.name.ar || g.name.en)}</option>`;
+    });
+    html += `</optgroup>`;
+  }
+  html += `<optgroup label="${escapeHtml(t("groupBuiltin"))}">`;
+  Object.entries(BUILTIN_GUIDES).forEach(([k, g]) => {
+    html += `<option value="${k}">${escapeHtml(g.name[lang])}</option>`;
+  });
+  html += `</optgroup>`;
+  html += `<option value="__custom__">${escapeHtml(t("otherOption"))}</option>`;
+
+  ["fComplaint", "dComplaintSelect"].forEach((id) => {
+    const el = document.getElementById(id);
+    const prev = el.value;
+    el.innerHTML = html;
+    if (prev && el.querySelector(`option[value="${CSS.escape(prev)}"]`)) el.value = prev;
+  });
+}
+
+// ===================== RENDER BOARD, KPIs & TABLE =====================
+function renderBoard() {
+  const stats = computeShiftAnalytics(patients);
+  const counts = stats.counts;
+
+  // Pro Mode KPI Analytics Strip
+  const kpiEl = document.getElementById("kpiStrip");
+  if (kpiEl) {
+    kpiEl.innerHTML = `
+      <div class="kpi-card k-blue"><div class="kpi-val">${counts.all}</div><div class="kpi-lbl">${t("kpiActive")}</div></div>
+      <div class="kpi-card ${counts.red ? "k-red" : ""}"><div class="kpi-val">${counts.red}</div><div class="kpi-lbl">${t("kpiCritical")}</div></div>
+      <div class="kpi-card ${stats.overdue ? "k-red" : ""}"><div class="kpi-val">${stats.overdue}</div><div class="kpi-lbl">${t("kpiOverdue")}</div></div>
+      <div class="kpi-card ${stats.avgNews2 >= 5 ? "k-warn" : ""}"><div class="kpi-val">${stats.avgNews2}</div><div class="kpi-lbl">${t("kpiAvgNews2")}</div></div>
+      <div class="kpi-card"><div class="kpi-val">${stats.pendingTasks}</div><div class="kpi-lbl">${t("kpiPendingTasks")}</div></div>
+      <div class="kpi-card"><div class="kpi-val">${formatDuration(stats.avgLosMin, lang)}</div><div class="kpi-lbl">${t("kpiAvgLos")}</div></div>`;
+  }
+
+  // Filter Pills
+  document.getElementById("statsGrid").innerHTML = `
+    <div class="stat-pill ${currentFilter === "all" ? "active" : ""}" onclick="ERFlow.setFilter('all')"><div class="num">${counts.all}</div><div class="lbl">${t("all")}</div></div>
+    <div class="stat-pill s-red ${currentFilter === "red" ? "active" : ""}" onclick="ERFlow.setFilter('red')"><div class="num">${counts.red}</div><div class="lbl">${t("st_red")}</div></div>
+    <div class="stat-pill s-yellow ${currentFilter === "yellow" ? "active" : ""}" onclick="ERFlow.setFilter('yellow')"><div class="num">${counts.yellow}</div><div class="lbl">${t("st_yellow")}</div></div>
+    <div class="stat-pill s-green ${currentFilter === "green" ? "active" : ""}" onclick="ERFlow.setFilter('green')"><div class="num">${counts.green}</div><div class="lbl">${t("st_green")}</div></div>
+    <div class="stat-pill s-gray ${currentFilter === "gray" ? "active" : ""}" onclick="ERFlow.setFilter('gray')"><div class="num">${counts.gray}</div><div class="lbl">${t("st_gray")}</div></div>`;
+
+  const sorted = [...patients].sort((a, b) => {
+    const oa = STATUS_META[a.status]?.order || 9;
+    const ob = STATUS_META[b.status]?.order || 9;
+    if (oa !== ob) return oa - ob;
+    const ra = getRemainingMinutes(a);
+    const rb = getRemainingMinutes(b);
+    if ((ra <= 0) !== (rb <= 0)) return ra <= 0 ? -1 : 1;
+    return (getLatestVitals(b)?.news2 || 0) - (getLatestVitals(a)?.news2 || 0);
+  });
+
+  renderNBA(sorted);
+
+  const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+  const filtered = sorted.filter((p) => {
+    if (currentFilter !== "all" && p.status !== currentFilter) return false;
+    if (!q) return true;
+    const compName = getGuideLabel(p).toLowerCase();
+    return (p.bed || "").toLowerCase().includes(q) ||
+      compName.includes(q) ||
+      (p.workingDx || "").toLowerCase().includes(q) ||
+      (p.notes || "").toLowerCase().includes(q);
+  });
+
+  const grid = document.getElementById("patientsGrid");
+  if (!filtered.length) {
+    grid.className = "patients-grid";
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">
+      <div style="font-size:30px;margin-bottom:6px;">🩺</div>
+      <b>${t("emptyTitle")}</b><br/>
+      <small>${t("emptySub")}</small>
+    </div>`;
+    return;
+  }
+
+  if (uiMode === "pro" && viewType === "table") {
+    grid.className = "";
+    grid.innerHTML = renderBoardTable(filtered);
+  } else {
+    grid.className = "patients-grid";
+    grid.innerHTML = filtered.map((p) => (uiMode === "simple" ? renderSimpleCard(p) : renderProCard(p))).join("");
+  }
+}
+
+function renderNBA(sorted) {
+  const banner = document.getElementById("nbaBanner");
+  const title = document.getElementById("nbaTitle");
+  const sub = document.getElementById("nbaSub");
+  const btn = document.getElementById("nbaBtn");
+
+  if (!sorted.length) {
+    if (uiMode === "simple") {
+      banner.style.display = "none";
+      return;
+    }
+    banner.style.display = "flex";
+    banner.classList.add("calm");
+    title.textContent = t("calmTitle");
+    sub.textContent = t("calmSub");
+    btn.style.display = "none";
+    return;
+  }
+
+  const top = sorted.find((p) => p.status === "red" && getRemainingMinutes(p) <= 0) ||
+    sorted.find((p) => p.status === "red") ||
+    sorted.find((p) => getRemainingMinutes(p) <= 0) ||
+    sorted[0];
+
+  const rem = getRemainingMinutes(top);
+  const lv = getLatestVitals(top);
+  const nextTask = (top.tasks || []).find((tk) => !tk.done);
+  const compName = getGuideLabel(top);
+  const isUrgent = top.status === "red" || rem <= 0 || (lv && (lv.news2 >= 5 || (lv.map && lv.map < 65) || (lv.shockIndex && lv.shockIndex >= 1.0)));
+
+  // In Simple Mode, only show NBA banner when there's an urgent/overdue patient (keeps screen calm!)
+  if (uiMode === "simple" && !isUrgent) {
+    banner.style.display = "none";
+    return;
+  }
+
+  banner.style.display = "flex";
+  banner.classList.toggle("calm", !isUrgent);
+
+  title.textContent = `${top.bed} (${top.sex}/${top.age || "?"}) — ${compName}${top.workingDx ? " [" + top.workingDx + "]" : ""}`;
+  const reasons = [];
+  if (rem <= 0) reasons.push(`${t("overduePrefix")} ${Math.abs(rem)}${t("minShort")}`);
+  if (lv && lv.news2 >= 5) reasons.push(`NEWS2=${lv.news2}`);
+  if (lv && lv.qsofa >= 2) reasons.push(`qSOFA=${lv.qsofa}`);
+  if (lv && lv.map && lv.map < 65) reasons.push(`MAP=${lv.map}`);
+  if (lv && lv.shockIndex && lv.shockIndex >= 0.9) reasons.push(`SI=${lv.shockIndex.toFixed(2)}`);
+  if (nextTask) reasons.push(`${t("nextTaskPrefix")} ${nextTask.text}`);
+  else reasons.push(t("reviewDispo"));
+
+  sub.textContent = reasons.join(" • ");
+  btn.style.display = "inline-flex";
+  btn.onclick = () => openDetailModal(top.id);
+}
+
+// Clean, ultra-scannable card for Simple Mode
+function renderSimpleCard(p) {
+  const lv = getLatestVitals(p);
+  const rem = getRemainingMinutes(p);
+  const compName = getGuideLabel(p);
+  const pendingCount = (p.tasks || []).filter((tk) => !tk.done).length;
+  const newsChipClass = !lv ? "" : (lv.news2 >= 7 || lv.hasRedSingle ? "red" : (lv.news2 >= 5 ? "yellow" : "green"));
+
+  const timerHtml = rem <= 0
+    ? `<span class="timer-pill overdue">${t("overdueShort")} ${Math.abs(rem)}${t("minShort")}</span>`
+    : `<span class="timer-pill">${t("reassessIn")} ${rem}${t("minShort")}</span>`;
+
+  const bpAbn = lv && (lv.sbp < 90 || lv.sbp >= 180 || (lv.map && lv.map < 65)) ? "abn" : "";
+  const hrAbn = lv && (lv.hr >= 120 || lv.hr <= 50 || (lv.shockIndex && lv.shockIndex >= 1.0)) ? "abn" : (lv && lv.hr >= 100 ? "warn" : "");
+  const spAbn = lv && lv.spo2 < 92 ? "abn" : (lv && lv.spo2 < 95 ? "warn" : "");
+
+  return `
+  <article class="card t-${p.status}" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">
+    <div class="card-head">
+      <div>
+        <div class="bed-badge">
+          <span>${escapeHtml(p.bed)}</span>
+          <span style="font-size:12px;color:var(--text-muted);font-weight:700;">(${escapeHtml(p.sex)}/${escapeHtml(String(p.age || "?"))})</span>
+        </div>
+        <div>
+          <span class="complaint-tag">${escapeHtml(compName)}</span>
+          ${p.workingDx ? `<span class="dx-tag">${escapeHtml(p.workingDx)}</span>` : ""}
+        </div>
+      </div>
+      <div class="status-switcher" onclick="event.stopPropagation()">
+        <button class="st-dot c-red ${p.status === "red" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','red')" title="${t("st_red_full")}"></button>
+        <button class="st-dot c-yellow ${p.status === "yellow" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','yellow')" title="${t("st_yellow_full")}"></button>
+        <button class="st-dot c-green ${p.status === "green" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','green')" title="${t("st_green_full")}"></button>
+        <button class="st-dot c-gray ${p.status === "gray" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','gray')" title="${t("st_gray_full")}"></button>
+      </div>
+    </div>
+
+    ${lv ? `
+    <div class="simple-vitals-bar">
+      <span class="sv-item ${bpAbn}">BP ${lv.sbp || "-"}/${lv.dbp || "-"}</span>
+      <span class="sv-sep">|</span>
+      <span class="sv-item ${hrAbn}">HR ${lv.hr || "-"}</span>
+      <span class="sv-sep">|</span>
+      <span class="sv-item ${spAbn}">SpO2 ${lv.spo2 || "-"}%</span>
+      <span class="chip ${newsChipClass}" style="margin-inline-start:auto;">NEWS2: ${lv.news2}</span>
+    </div>` : `<div style="font-size:12px;color:var(--text-muted);">${t("noVitalsYet")}</div>`}
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;" onclick="event.stopPropagation()">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        ${timerHtml}
+        ${pendingCount ? `<span class="chip">📌 ${pendingCount}</span>` : ""}
+        ${lv?.shockIndex >= 0.9 ? `<span class="chip ${lv.shockIndex >= 1.0 ? "red" : "yellow"}">SI ${lv.shockIndex.toFixed(2)}</span>` : ""}
+      </div>
+      <div style="display:flex;gap:5px;">
+        <button class="btn btn-primary btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">${t("btnCardVitals")}</button>
+        <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabHandover')">${t("btnCardHandover")}</button>
+      </div>
+    </div>
+  </article>`;
+}
+
+// Rich command card for Professional Mode
+function renderProCard(p) {
+  const lv = getLatestVitals(p);
+  const rem = getRemainingMinutes(p);
+  const los = formatDuration(getLosMinutes(p), lang);
+  const compName = getGuideLabel(p);
+  const pendingTasks = (p.tasks || []).filter((tk) => !tk.done);
+
+  let suggestionHtml = "";
+  if (lv) {
+    const isCriticalVitals = lv.news2 >= 7 || lv.qsofa >= 2 || lv.hasRedSingle || (lv.map && lv.map < 65) || (lv.shockIndex && lv.shockIndex >= 1.0);
+    if (isCriticalVitals && p.status !== "red") {
+      suggestionHtml = `<div class="suggestion-box upgrade">
+        <span>${t("upgradeHint")} (NEWS2: ${lv.news2}${lv.shockIndex >= 1.0 ? ", SI: " + lv.shockIndex.toFixed(2) : ""})</span>
+        <button class="btn btn-sm btn-danger" onclick="ERFlow.setStatus('${p.id}','red')">${t("btnUpgrade")}</button>
+      </div>`;
+    } else if (p.status === "red" && lv.news2 <= 2 && lv.qsofa === 0 && !lv.hasRedSingle && p.vitalsHistory.length >= 2) {
+      suggestionHtml = `<div class="suggestion-box downgrade">
+        <span>${t("downgradeHint")} (NEWS2: ${lv.news2})</span>
+        <button class="btn btn-sm btn-success" onclick="ERFlow.setStatus('${p.id}','green')">${t("btnDowngrade")}</button>
+      </div>`;
+    }
+  }
+
+  const abnBp = lv && (lv.sbp < 90 || lv.sbp >= 180 || (lv.map && lv.map < 65)) ? "abn" : "";
+  const abnHr = lv && (lv.hr >= 120 || lv.hr <= 50 || (lv.shockIndex && lv.shockIndex >= 1.0)) ? "abn" : (lv && (lv.hr >= 100 || (lv.shockIndex && lv.shockIndex >= 0.9)) ? "warn" : "");
+  const abnSp = lv && lv.spo2 < 92 ? "abn" : (lv && lv.spo2 < 95 ? "warn" : "");
+  const abnRr = lv && (lv.rr >= 22 || lv.rr <= 10) ? "abn" : "";
+  const abnTp = lv && (lv.temp >= 38.3 || lv.temp <= 35.5) ? "warn" : "";
+
+  const newsChipClass = !lv ? "" : (lv.news2 >= 7 || lv.hasRedSingle ? "red" : (lv.news2 >= 5 ? "yellow" : "green"));
+  const siChipClass = !lv || lv.shockIndex == null ? "" : (lv.shockIndex >= 1.0 ? "red" : (lv.shockIndex >= 0.9 ? "yellow" : ""));
+  const mapChipClass = !lv || lv.map == null ? "" : (lv.map < 65 ? "red" : "");
+
+  const timerHtml = rem <= 0
+    ? `<span class="timer-pill overdue">${t("overdueShort")} ${Math.abs(rem)}${t("minShort")}</span>`
+    : `<span class="timer-pill">${t("reassessIn")} ${rem}${t("minShort")}</span>`;
+
+  return `
+  <article class="card t-${p.status}">
+    <div class="card-head">
+      <div>
+        <div class="bed-badge">
+          <span>${escapeHtml(p.bed)}</span>
+          <span style="font-size:12.5px;color:var(--text-muted);font-weight:700;">(${escapeHtml(p.sex)}/${escapeHtml(String(p.age || "?"))})</span>
+          <span class="los-tag">⏱ ${t("losLbl")}: ${los}</span>
+        </div>
+        <div>
+          <span class="complaint-tag">${escapeHtml(compName)}</span>
+          ${p.workingDx ? `<span class="dx-tag">Dx: ${escapeHtml(p.workingDx)}</span>` : ""}
+        </div>
+      </div>
+      <div class="status-switcher">
+        <button class="st-dot c-red ${p.status === "red" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','red')" title="${t("st_red_full")}"></button>
+        <button class="st-dot c-yellow ${p.status === "yellow" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','yellow')" title="${t("st_yellow_full")}"></button>
+        <button class="st-dot c-green ${p.status === "green" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','green')" title="${t("st_green_full")}"></button>
+        <button class="st-dot c-gray ${p.status === "gray" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','gray')" title="${t("st_gray_full")}"></button>
+      </div>
+    </div>
+
+    ${lv ? `
+    <div class="vitals-strip">
+      <div class="v-box ${abnBp}"><div class="v-lbl">BP</div><div class="v-val">${lv.sbp || "-"}/${lv.dbp || "-"}</div>${lv.map != null ? `<div class="v-sub">MAP ${lv.map}</div>` : ""}</div>
+      <div class="v-box ${abnHr}"><div class="v-lbl">HR</div><div class="v-val">${lv.hr || "-"}</div>${lv.shockIndex != null ? `<div class="v-sub">SI ${lv.shockIndex.toFixed(2)}</div>` : ""}</div>
+      <div class="v-box ${abnSp}"><div class="v-lbl">SpO2</div><div class="v-val">${lv.spo2 || "-"}%${lv.o2 === "yes" ? " O2" : ""}</div></div>
+      <div class="v-box ${abnRr}"><div class="v-lbl">RR</div><div class="v-val">${lv.rr || "-"}</div></div>
+      <div class="v-box ${abnTp}"><div class="v-lbl">Temp</div><div class="v-val">${lv.temp || "-"}°</div></div>
+      <div class="v-box ${lv.avpu !== "A" ? "abn" : ""}"><div class="v-lbl">AVPU</div><div class="v-val">${lv.avpu || "A"}</div></div>
+    </div>
+    <div class="chips-row">
+      <span class="chip ${newsChipClass}">NEWS2: ${lv.news2}</span>
+      <span class="chip ${lv.qsofa >= 2 ? "red" : ""}">qSOFA: ${lv.qsofa}</span>
+      ${lv.map != null ? `<span class="chip ${mapChipClass}">MAP: ${lv.map}</span>` : ""}
+      ${lv.shockIndex != null ? `<span class="chip ${siChipClass}">SI: ${lv.shockIndex.toFixed(2)}</span>` : ""}
+      ${(lv.alerts || []).slice(0, 2).map((a) => `<span class="chip ${a.level}">${escapeHtml(getAlertText(a))}</span>`).join("")}
+    </div>` : `<div style="font-size:12px;color:var(--text-muted);">${t("noVitalsYet")}</div>`}
+
+    ${suggestionHtml}
+
+    <div class="tasks-preview">
+      <span>📌 ${pendingTasks.length ? `${t("pendingTasksLbl")} (${pendingTasks.length}): <b>${escapeHtml(pendingTasks[0].text)}</b>` : t("noPendingTasks")}</span>
+      ${timerHtml}
+    </div>
+
+    <div class="card-footer">
+      <button class="btn btn-primary btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">${t("btnCardVitals")}</button>
+      <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabGuide')">${t("btnCardGuide")}</button>
+      <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabHandover')">${t("btnCardHandover")}</button>
+    </div>
+  </article>`;
+}
+
+// High-density Hospital Tracking Board Table (Pro Mode)
+function renderBoardTable(list) {
+  const rows = list.map((p) => {
+    const lv = getLatestVitals(p);
+    const rem = getRemainingMinutes(p);
+    const timerHtml = rem <= 0
+      ? `<span class="timer-pill overdue">${t("overdueShort")} ${Math.abs(rem)}${t("minShort")}</span>`
+      : `<span class="timer-pill">${rem}${t("minShort")}</span>`;
+    const newsCls = !lv ? "" : (lv.news2 >= 7 ? "red" : (lv.news2 >= 5 ? "yellow" : "green"));
+    return `
+      <tr>
+        <td style="text-align:start;font-weight:800;"><span class="status-bar-dot ${p.status}"></span>${escapeHtml(p.bed)}</td>
+        <td>${escapeHtml(p.sex)}/${escapeHtml(String(p.age || "?"))}</td>
+        <td style="text-align:start;white-space:normal;max-width:240px;">
+          <b>${escapeHtml(getGuideLabel(p))}</b>
+          ${p.workingDx ? `<div style="font-size:11px;color:var(--purple);">${escapeHtml(p.workingDx)}</div>` : ""}
+        </td>
+        <td dir="ltr">${lv ? `${lv.sbp || "-"}/${lv.dbp || "-"} • HR ${lv.hr || "-"} • ${lv.spo2 || "-"}%` : "-"}</td>
+        <td>
+          ${lv ? `<span class="chip ${newsCls}">N2:${lv.news2}</span>` : "-"}
+          ${lv?.shockIndex != null ? `<span class="chip ${lv.shockIndex >= 1.0 ? "red" : (lv.shockIndex >= 0.9 ? "yellow" : "")}">SI:${lv.shockIndex.toFixed(2)}</span>` : ""}
+          ${lv?.map != null ? `<span class="chip ${lv.map < 65 ? "red" : ""}">MAP:${lv.map}</span>` : ""}
+        </td>
+        <td>${timerHtml}</td>
+        <td>
+          <button class="btn btn-primary btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">${t("btnCardOpen")}</button>
+          <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabHandover')">🎙️</button>
+        </td>
+      </tr>`;
+  }).join("");
+
+  return `
+    <div class="board-table-wrap">
+      <table class="board-table">
+        <thead>
+          <tr>
+            <th style="text-align:start;">${t("thBed")}</th>
+            <th>${t("thPatient")}</th>
+            <th style="text-align:start;">${t("thComplaint")}</th>
+            <th>${t("thVitals")}</th>
+            <th>${t("thScores")}</th>
+            <th>${t("thTimer")}</th>
+            <th>${t("thActions")}</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+// ===================== PATIENT CRUD =====================
+function setFilter(f) { currentFilter = f; renderBoard(); }
+
+async function setStatus(id, newStatus) {
+  const p = patients.find((x) => x.id === id);
+  if (!p) return;
+  p.status = newStatus;
+  p.intervalMin = STATUS_META[newStatus].defaultMin;
+  renderBoard();
+  showToast(`${p.bed} → ${t("st_" + newStatus + "_full")}`);
+  await persistPatientChange(p);
+}
+
+function toggleCustomComplaintInput(prefix) {
+  const val = document.getElementById(prefix === "f" ? "fComplaint" : "dComplaintSelect").value;
+  document.getElementById(prefix + "CustomBox").style.display = (val === "__custom__") ? (prefix === "f" ? "grid" : "block") : "none";
+}
+
+function openAddModal() {
+  ["fBed", "fAge", "fCustomComplaint", "fWorkingDx", "fSbp", "fDbp", "fHr", "fRr", "fSpo2", "fTemp", "fRbs", "fNotes"].forEach((id) => {
+    document.getElementById(id).value = "";
+  });
+  document.getElementById("fSex").value = "M";
+  document.getElementById("fStatus").value = "yellow";
+  document.getElementById("fDisposition").value = "workup";
+  document.getElementById("fO2").value = "no";
+  document.getElementById("fAvpu").value = "A";
+  document.getElementById("fInterval").value = "30";
+  optionalAddExpanded = false;
+  updateAddOptionalVisibility();
+  toggleCustomComplaintInput("f");
+  openModal("addModal");
+  setTimeout(() => document.getElementById("fBed")?.focus(), 80);
+}
+
+async function saveNewPatient() {
+  const bed = document.getElementById("fBed").value.trim();
+  if (!bed) { showToast(lang === "ar" ? "أدخل رقم السرير أو الرمز" : "Please enter Bed / Label"); return; }
+
+  const complaint = document.getElementById("fComplaint").value;
+  const customComplaint = document.getElementById("fCustomComplaint").value.trim();
+  if (complaint === "__custom__" && !customComplaint) {
+    showToast(lang === "ar" ? "اكتب اسم المرض أو الشكوى" : "Please type the custom disease name");
+    return;
+  }
+
+  const v = {
+    ts: Date.now(),
+    sbp: document.getElementById("fSbp").value, dbp: document.getElementById("fDbp").value,
+    hr: document.getElementById("fHr").value, rr: document.getElementById("fRr").value,
+    spo2: document.getElementById("fSpo2").value, temp: document.getElementById("fTemp").value,
+    o2: document.getElementById("fO2").value, avpu: document.getElementById("fAvpu").value,
+    rbs: document.getElementById("fRbs").value
+  };
+  const hasVitals = v.sbp || v.hr || v.rr || v.spo2 || v.temp;
+  if (hasVitals) Object.assign(v, calcScores(v));
+
+  let status = document.getElementById("fStatus").value;
+  if (hasVitals && (v.news2 >= 7 || v.qsofa >= 2 || (v.map && v.map < 65) || (v.shockIndex && v.shockIndex >= 1.0)) && status !== "red") {
+    status = "red";
+  }
+
+  const now = Date.now();
+  const newP = {
+    id: "p-" + now + "-" + Math.floor(Math.random() * 1000),
+    bed, age: String(document.getElementById("fAge").value || ""), sex: document.getElementById("fSex").value,
+    status, complaint, customComplaint,
+    workingDx: document.getElementById("fWorkingDx").value.trim(),
+    disposition: document.getElementById("fDisposition").value || "workup",
+    consultTeam: "none", givenMeds: "", contingency: "",
+    intervalMin: Number(document.getElementById("fInterval").value) || STATUS_META[status].defaultMin,
+    createdAt: now, updatedAt: now,
+    notes: document.getElementById("fNotes").value.trim(),
+    vitalsHistory: hasVitals ? [v] : [],
+    checkedItems: [], tasks: []
+  };
+
+  patients.unshift(newP);
+  closeModal("addModal");
+  renderBoard();
+  showToast((lang === "ar" ? "تمت إضافة " : "Added ") + bed);
+  await persistPatientChange(newP);
+}
+
+// ===================== PATIENT DETAIL MODAL =====================
+function openDetailModal(id, initialTab = "tabVitals") {
+  selectedPatientId = id;
+  const p = patients.find((x) => x.id === id);
+  if (!p) return;
+  refreshDetailModalContent(p);
+  const tabBtns = document.querySelectorAll("#detailModal .tab-btn");
+  const mapIdx = { tabVitals: 0, tabGuide: 1, tabTasks: 2, tabHandover: 3 };
+  switchTab(initialTab, tabBtns[mapIdx[initialTab] || 0]);
+  openModal("detailModal");
+}
+
+function refreshDetailModalContent(p) {
+  document.getElementById("dTitle").textContent = `${p.bed} (${p.sex}/${p.age || "?"}) — ${t("st_" + p.status + "_full")}`;
+  document.getElementById("dSub").textContent = getGuideLabel(p) + (p.workingDx ? ` • Dx: ${p.workingDx}` : "");
+  document.getElementById("dNotes").value = p.notes || "";
+  document.getElementById("dWorkingDx").value = p.workingDx || "";
+  document.getElementById("dCustomComplaint").value = p.customComplaint || "";
+  document.getElementById("hDisposition").value = p.disposition || "workup";
+  document.getElementById("hConsultTeam").value = p.consultTeam || "none";
+  document.getElementById("hGivenMeds").value = p.givenMeds || "";
+  document.getElementById("hContingency").value = p.contingency || "";
+
+  const sel = document.getElementById("dComplaintSelect");
+  if (sel.querySelector(`option[value="${CSS.escape(p.complaint)}"]`)) sel.value = p.complaint;
+  else sel.value = "__custom__";
+  toggleCustomComplaintInput("d");
+
+  const lv = getLatestVitals(p);
+  document.getElementById("nvSbp").value = lv?.sbp || "";
+  document.getElementById("nvDbp").value = lv?.dbp || "";
+  document.getElementById("nvHr").value = lv?.hr || "";
+  document.getElementById("nvRr").value = lv?.rr || "";
+  document.getElementById("nvSpo2").value = lv?.spo2 || "";
+  document.getElementById("nvTemp").value = lv?.temp || "";
+  document.getElementById("nvO2").value = lv?.o2 || "no";
+  document.getElementById("nvAvpu").value = lv?.avpu || "A";
+  document.getElementById("nvRbs").value = lv?.rbs || "";
+
+  renderDetailVitals(p);
+  renderDetailGuide(p);
+  renderDetailTasks(p);
+  renderDetailHandover(p);
+}
+
+function renderDetailVitals(p) {
+  const lv = getLatestVitals(p);
+  const alertsEl = document.getElementById("dAlerts");
+  alertsEl.innerHTML = lv ? `
+    <span class="chip ${lv.news2 >= 7 ? "red" : (lv.news2 >= 5 ? "yellow" : "green")}">NEWS2: ${lv.news2}</span>
+    <span class="chip ${lv.qsofa >= 2 ? "red" : ""}">qSOFA: ${lv.qsofa}</span>
+    ${lv.map != null ? `<span class="chip ${lv.map < 65 ? "red" : "blue"}">MAP: ${lv.map}</span>` : ""}
+    ${lv.shockIndex != null ? `<span class="chip ${lv.shockIndex >= 1.0 ? "red" : (lv.shockIndex >= 0.9 ? "yellow" : "green")}">SI: ${lv.shockIndex.toFixed(2)}</span>` : ""}
+    ${(lv.alerts || []).map((a) => `<span class="chip ${a.level}">${escapeHtml(getAlertText(a))}</span>`).join("")}` : "";
+
+  const tbody = document.getElementById("vitalsHistoryBody");
+  if (!p.vitalsHistory || !p.vitalsHistory.length) {
+    tbody.innerHTML = `<tr><td colspan="11" style="color:var(--text-muted);">${t("noVitalsYet")}</td></tr>`;
+    return;
+  }
+  const locale = lang === "ar" ? "ar-SA" : "en-US";
+  tbody.innerHTML = [...p.vitalsHistory].reverse().map((v) => {
+    const tm = new Date(v.ts).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+    const mapVal = v.map ?? (v.sbp && v.dbp ? Math.round((Number(v.sbp) + 2 * Number(v.dbp)) / 3) : null);
+    const siVal = v.shockIndex ?? (v.hr && v.sbp && Number(v.sbp) > 0 ? Math.round((Number(v.hr) / Number(v.sbp)) * 100) / 100 : null);
+    return `<tr>
+      <td>${tm}</td>
+      <td dir="ltr">${v.sbp || "-"}/${v.dbp || "-"}</td>
+      <td style="${mapVal != null && mapVal < 65 ? "color:var(--red);font-weight:800;" : ""}">${mapVal ?? "-"}</td>
+      <td>${v.hr || "-"}</td>
+      <td style="${siVal != null && siVal >= 0.9 ? "color:var(--red);font-weight:800;" : ""}">${siVal != null ? siVal.toFixed(2) : "-"}</td>
+      <td>${v.rr || "-"}</td>
+      <td>${v.spo2 || "-"}% ${v.o2 === "yes" ? "(O2)" : ""}</td>
+      <td>${v.temp || "-"}°</td>
+      <td>${v.avpu || "A"}</td>
+      <td><b>${v.news2}</b></td>
+      <td><b>${v.qsofa}</b></td>
+    </tr>`;
+  }).join("");
+}
+
+async function addVitalReading() {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  const v = {
+    ts: Date.now(),
+    sbp: document.getElementById("nvSbp").value, dbp: document.getElementById("nvDbp").value,
+    hr: document.getElementById("nvHr").value, rr: document.getElementById("nvRr").value,
+    spo2: document.getElementById("nvSpo2").value, temp: document.getElementById("nvTemp").value,
+    o2: document.getElementById("nvO2").value, avpu: document.getElementById("nvAvpu").value,
+    rbs: document.getElementById("nvRbs").value
+  };
+  if (!v.sbp && !v.hr && !v.rr && !v.spo2 && !v.temp) {
+    showToast(lang === "ar" ? "أدخل قراءة واحدة على الأقل" : "Enter at least one reading");
+    return;
+  }
+  Object.assign(v, calcScores(v));
+  p.vitalsHistory = p.vitalsHistory || [];
+  p.vitalsHistory.push(v);
+  renderDetailVitals(p);
+  renderDetailHandover(p);
+  renderBoard();
+  showToast(lang === "ar" ? "تم تسجيل القراءة وتصفير المؤقت" : "Vitals saved & timer reset");
+  await persistPatientChange(p);
+}
+
+function getGuideArr(obj) {
+  if (!obj) return [];
+  if (Array.isArray(obj)) return obj;
+  return obj[lang] || obj.ar || obj.en || [];
+}
+
+function renderDetailGuide(p) {
+  const cont = document.getElementById("guideContainer");
+  const g = getAllGuides()[p.complaint];
+  if (!g) {
+    cont.innerHTML = `<div class="guide-section" style="text-align:center;color:var(--text-muted);padding:20px;">
+      <p style="margin-bottom:10px;">${t("freeTextGuideHint")}</p>
+      <button class="btn btn-primary btn-sm" onclick="ERFlow.openTemplatesModal()">${t("btnCreateTemplateInline")}</button>
+    </div>`;
+    return;
+  }
+
+  const checked = new Set(p.checkedItems || []);
+  const makeCheckList = (arr) => arr.length ? arr.map((item) => `
+    <label class="check-item">
+      <input type="checkbox" ${checked.has(item) ? "checked" : ""} onchange="ERFlow.toggleGuideCheck('${escapeAttr(item)}')" />
+      <span>${escapeHtml(item)}</span>
+    </label>`).join("") : `<span style="font-size:12px;color:var(--text-muted);">-</span>`;
+
+  const rf = getGuideArr(g.redFlags), hx = getGuideArr(g.history), ex = getGuideArr(g.exam), ord = getGuideArr(g.orders);
+  const ddx = Array.isArray(g.ddx) ? g.ddx : [];
+
+  cont.innerHTML = `
+    <div class="guide-section redflags"><h4>${t("gRedFlags")}</h4><div class="check-list">${makeCheckList(rf)}</div></div>
+    <div class="guide-section"><h4>${t("gHistory")}</h4><div class="check-list">${makeCheckList(hx)}</div></div>
+    <div class="guide-section"><h4>${t("gExam")}</h4><div class="check-list">${makeCheckList(ex)}</div></div>
+    <div class="guide-section"><h4>${t("gDdx")}</h4><div class="ddx-wrap">${ddx.map((d) => `<span class="chip">${escapeHtml(d)}</span>`).join("")}</div></div>
+    <div class="guide-section"><h4>${t("gOrders")}</h4><div class="orders-wrap">${ord.map((o) => `<button class="order-btn" onclick="ERFlow.addOrderToTasks('${escapeAttr(o)}')">+ ${escapeHtml(o)}</button>`).join("")}</div></div>`;
+}
+
+async function toggleGuideCheck(itemText) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  p.checkedItems = p.checkedItems || [];
+  const idx = p.checkedItems.indexOf(itemText);
+  if (idx >= 0) p.checkedItems.splice(idx, 1);
+  else p.checkedItems.push(itemText);
+  renderDetailHandover(p);
+  await persistPatientChange(p);
+}
+
+async function addOrderToTasks(orderText) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  p.tasks = p.tasks || [];
+  if (p.tasks.some((tk) => tk.text === orderText)) {
+    showToast(lang === "ar" ? "موجود بالفعل في المهام" : "Already in tasks");
+    return;
+  }
+  p.tasks.push({ id: "t-" + Date.now() + "-" + Math.floor(Math.random() * 100), text: orderText, done: false });
+  renderDetailTasks(p);
+  renderDetailHandover(p);
+  renderBoard();
+  showToast("+ " + orderText);
+  await persistPatientChange(p);
+}
+
+async function changeCurrentComplaint(newKey) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  p.complaint = newKey;
+  toggleCustomComplaintInput("d");
+  document.getElementById("dSub").textContent = getGuideLabel(p) + (p.workingDx ? ` • Dx: ${p.workingDx}` : "");
+  renderDetailGuide(p);
+  renderDetailHandover(p);
+  renderBoard();
+  await persistPatientChange(p);
+}
+
+let fieldDebounceTimer = null;
+function updateCurrentField(field, value) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  p[field] = value;
+  if (field === "workingDx" || field === "customComplaint") {
+    document.getElementById("dSub").textContent = getGuideLabel(p) + (p.workingDx ? ` • Dx: ${p.workingDx}` : "");
+  }
+  renderDetailHandover(p);
+  renderBoard();
+  clearTimeout(fieldDebounceTimer);
+  fieldDebounceTimer = setTimeout(() => persistPatientChange(p), 450);
+}
+
+function applyContingency(txt) {
+  const inp = document.getElementById("hContingency");
+  inp.value = inp.value ? (inp.value + " | " + txt) : txt;
+  updateCurrentField("contingency", inp.value);
+}
+
+function renderDetailTasks(p) {
+  const cont = document.getElementById("tasksContainer");
+  if (!p.tasks || !p.tasks.length) {
+    cont.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:18px;font-size:13px;">${t("noTasksHint")}</div>`;
+    return;
+  }
+  cont.innerHTML = p.tasks.map((tk, i) => `
+    <div class="task-row ${tk.done ? "done" : ""}">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;">
+        <input type="checkbox" ${tk.done ? "checked" : ""} onchange="ERFlow.toggleTask(${i})" style="width:16px;height:16px;" />
+        <span>${escapeHtml(tk.text)}</span>
+      </label>
+      <button class="btn btn-sm" onclick="ERFlow.removeTask(${i})">🗑</button>
+    </div>`).join("");
+}
+
+async function addTaskToCurrent() {
+  const inp = document.getElementById("newTaskInput");
+  const txt = inp.value.trim();
+  if (!txt) return;
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  p.tasks = p.tasks || [];
+  p.tasks.push({ id: "t-" + Date.now(), text: txt, done: false });
+  inp.value = "";
+  renderDetailTasks(p);
+  renderDetailHandover(p);
+  renderBoard();
+  await persistPatientChange(p);
+}
+
+async function toggleTask(index) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p || !p.tasks[index]) return;
+  p.tasks[index].done = !p.tasks[index].done;
+  renderDetailTasks(p);
+  renderDetailHandover(p);
+  renderBoard();
+  await persistPatientChange(p);
+}
+
+async function removeTask(index) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  p.tasks.splice(index, 1);
+  renderDetailTasks(p);
+  renderDetailHandover(p);
+  renderBoard();
+  await persistPatientChange(p);
+}
+
+async function deleteCurrentPatient() {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  const q = lang === "ar" ? `هل تريد إزالة الحالة ${p.bed} من اللوحة؟` : `Remove ${p.bed} from active board?`;
+  if (!confirm(q)) return;
+  patients = patients.filter((x) => x.id !== selectedPatientId);
+  closeModal("detailModal");
+  renderBoard();
+  showToast((lang === "ar" ? "تمت إزالة " : "Removed ") + p.bed);
+  await persistPatientDelete(p.id);
+}
+
+// ===================== HANDOVER & REPORTS =====================
+function setHandoverMode(mode) {
+  handoverMode = mode;
+  document.querySelectorAll("#handoverModeBar .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (p) renderDetailHandover(p);
+}
+
+function setHandoverLang(hLang) {
+  handoverLang = hLang;
+  document.querySelectorAll("#handoverLangBar .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.hlang === hLang));
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (p) renderDetailHandover(p);
+}
+
+function renderDetailHandover(p) {
+  document.getElementById("sbarOutput").value = buildPatientHandover(p, handoverMode, handoverLang, getGuideLabelByLang);
+}
+
+function printCurrentHandover() {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  const txt = document.getElementById("sbarOutput").value;
+  printClinicalReport(`Handover — ${p.bed}`, txt, handoverLang === "en" ? "ltr" : "rtl");
+}
+
+function exportShiftReport() {
+  activeReportPatients = null;
+  activeReportTitle = "";
+  document.getElementById("reportModalHeading").textContent = t("reportModalTitle");
+  renderShiftReportText();
+  openModal("reportModal");
+}
+
+function setShiftReportMode(m) {
+  shiftReportMode = m;
+  document.querySelectorAll("#shiftModeBar .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.smode === m));
+  renderShiftReportText();
+}
+
+function setShiftReportLang(l) {
+  shiftReportLang = l;
+  document.querySelectorAll("#shiftLangBar .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.slang === l));
+  renderShiftReportText();
+}
+
+function renderShiftReportText() {
+  const list = activeReportPatients || patients;
+  document.getElementById("shiftReportText").value = buildShiftReport(list, shiftReportMode, shiftReportLang, getGuideLabelByLang, activeReportTitle);
+}
+
+function printShiftReport() {
+  const txt = document.getElementById("shiftReportText").value;
+  printClinicalReport(activeReportTitle || t("reportModalTitle"), txt, shiftReportLang === "en" ? "ltr" : "rtl");
+}
+
+// ===================== SHIFT ARCHIVES & ANALYTICS =====================
+function openArchivesModal() {
+  const nowStr = new Date().toLocaleDateString(lang === "ar" ? "ar-SA" : "en-US", { year: "numeric", month: "short", day: "numeric" });
+  const inp = document.getElementById("archiveTitleInput");
+  if (!inp.value) inp.value = (lang === "ar" ? "مناوبة الطوارئ — " : "ER Shift — ") + nowStr;
+  renderArchivesList();
+  openModal("archivesModal");
+}
+
+async function archiveCurrentShift(clearAfter = false) {
+  if (!patients.length) {
+    showToast(lang === "ar" ? "لا توجد حالات حالية لأرشفتها" : "No active patients to archive");
+    return;
+  }
+  const titleInp = document.getElementById("archiveTitleInput").value.trim();
+  const now = Date.now();
+  const stats = computeShiftAnalytics(patients);
+  const archive = {
+    id: "arch-" + now,
+    title: titleInp || (lang === "ar" ? "مناوبة الطوارئ" : "ER Shift"),
+    archivedAt: now,
+    patientCount: patients.length,
+    counts: { red: stats.counts.red, yellow: stats.counts.yellow, green: stats.counts.green, gray: stats.counts.gray },
+    avgNews2: stats.avgNews2,
+    summary: patients.map((p) => `${p.bed} (${p.status}${p.workingDx ? " - " + p.workingDx : ""})`).join(" | "),
+    patients: JSON.parse(JSON.stringify(patients))
+  };
+
+  shiftArchives.unshift(archive);
+  await localDB.saveArchive(archive);
+  if (cloudUser) {
+    cloudSaveArchive(archive).catch(() => updateSyncBadge("error"));
+  }
+
+  if (clearAfter) {
+    const oldIds = patients.map((p) => p.id);
+    patients = [];
+    await localDB.replaceAllPatients([]);
+    if (cloudUser) {
+      oldIds.forEach((id) => cloudDeletePatient(id).catch(() => {}));
+    }
+    renderBoard();
+  }
+
+  document.getElementById("archiveTitleInput").value = "";
+  renderArchivesList();
+  showToast(lang === "ar" ? "✅ تمت أرشفة المناوبة بنجاح" : "✅ Shift archived successfully");
+}
+
+function renderArchivesList() {
+  document.getElementById("archivesCountSpan").textContent = shiftArchives.length;
+  const cont = document.getElementById("archivesListContainer");
+  if (!shiftArchives.length) {
+    cont.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted);padding:12px 0;">${t("noArchivesHint")}</div>`;
+    return;
+  }
+  const locale = lang === "ar" ? "ar-SA" : "en-US";
+  cont.innerHTML = shiftArchives.map((a) => {
+    const dt = new Date(a.archivedAt).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+    return `
+      <div class="archive-card">
+        <div class="archive-head">
+          <div>
+            <div class="archive-title">📦 ${escapeHtml(a.title)}</div>
+            <div class="archive-meta">${dt} • ${a.patientCount} ${lang === "ar" ? "مريض" : "patients"} • Mean NEWS2: ${a.avgNews2 ?? "-"}</div>
+          </div>
+          <div class="chips-row">
+            <span class="chip red">🔴 ${a.counts?.red || 0}</span>
+            <span class="chip yellow">🟡 ${a.counts?.yellow || 0}</span>
+            <span class="chip green">🟢 ${a.counts?.green || 0}</span>
+            <span class="chip">⚪ ${a.counts?.gray || 0}</span>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);">${escapeHtml((a.summary || "").slice(0, 220))}${(a.summary || "").length > 220 ? "..." : ""}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-primary" onclick="ERFlow.viewArchiveHandover('${a.id}')">${t("btnArchiveHandover")}</button>
+          <button class="btn btn-sm" onclick="ERFlow.printArchiveReport('${a.id}')">${t("btnArchivePrint")}</button>
+          <button class="btn btn-sm" onclick="ERFlow.exportArchiveCsv('${a.id}')">${t("btnArchiveCsv")}</button>
+          <button class="btn btn-sm btn-success" onclick="ERFlow.restoreArchive('${a.id}')">${t("btnRestoreArchive")}</button>
+          <button class="btn btn-sm btn-danger" onclick="ERFlow.deleteArchive('${a.id}')">🗑</button>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+function viewArchiveHandover(id) {
+  const a = shiftArchives.find((x) => x.id === id);
+  if (!a) return;
+  activeReportPatients = a.patients || [];
+  activeReportTitle = a.title;
+  document.getElementById("reportModalHeading").textContent = `📦 ${a.title}`;
+  renderShiftReportText();
+  closeModal("archivesModal");
+  openModal("reportModal");
+}
+
+function printArchiveReport(id) {
+  const a = shiftArchives.find((x) => x.id === id);
+  if (!a) return;
+  const txt = buildShiftReport(a.patients || [], shiftReportMode, shiftReportLang, getGuideLabelByLang, a.title);
+  printClinicalReport(a.title, txt, shiftReportLang === "en" ? "ltr" : "rtl");
+}
+
+function exportArchiveCsv(id) {
+  const a = shiftArchives.find((x) => x.id === id);
+  if (!a) return;
+  exportPatientsCsv(a.patients || [], getGuideLabelByLang, "er-flow-archive");
+  showToast(lang === "ar" ? "تم تنزيل ملف CSV" : "CSV downloaded");
+}
+
+async function restoreArchive(id) {
+  const a = shiftArchives.find((x) => x.id === id);
+  if (!a) return;
+  const q = lang === "ar"
+    ? `استعادة ${a.patientCount} حالة من «${a.title}» إلى اللوحة الحالية؟`
+    : `Restore ${a.patientCount} patients from "${a.title}" to active board?`;
+  if (!confirm(q)) return;
+
+  const restored = (a.patients || []).map((p) => ({ ...p, updatedAt: Date.now() }));
+  patients = restored;
+  await localDB.replaceAllPatients(patients);
+  if (cloudUser) {
+    updateSyncBadge("syncing");
+    cloudUpsertPatients(patients)
+      .then(() => updateSyncBadge(navigator.onLine ? "connected" : "offline"))
+      .catch(() => updateSyncBadge("error"));
+  }
+  closeModal("archivesModal");
+  renderBoard();
+  showToast(lang === "ar" ? "تمت استعادة المناوبة للوحة" : "Shift restored to active board");
+}
+
+async function deleteArchive(id) {
+  if (!confirm(lang === "ar" ? "حذف هذه المناوبة من الأرشيف؟" : "Delete this archived shift?")) return;
+  shiftArchives = shiftArchives.filter((x) => x.id !== id);
+  await localDB.deleteArchive(id);
+  if (cloudUser) cloudDeleteArchive(id).catch(() => {});
+  renderArchivesList();
+}
+
+// ===================== CUSTOM DISEASE TEMPLATES =====================
+function openTemplatesModal() {
+  renderCustomTemplatesList();
+  openModal("templatesModal");
+}
+
+function splitLines(txt) {
+  return String(txt || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+}
+
+async function saveCustomTemplate() {
+  const nameAr = document.getElementById("ctNameAr").value.trim();
+  const nameEn = document.getElementById("ctNameEn").value.trim();
+  if (!nameAr && !nameEn) {
+    showToast(lang === "ar" ? "أدخل اسم المرض بالعربية أو الإنجليزية" : "Enter disease name");
+    return;
+  }
+  const editKey = document.getElementById("ctEditKey").value.trim();
+  const key = editKey || ("custom_" + Date.now());
+  const rf = splitLines(document.getElementById("ctRedFlags").value);
+  const hx = splitLines(document.getElementById("ctHistory").value);
+  const ex = splitLines(document.getElementById("ctExam").value);
+  const ddx = String(document.getElementById("ctDdx").value || "").split(/[\n,،]+/).map((s) => s.trim()).filter(Boolean);
+  const ord = splitLines(document.getElementById("ctOrders").value);
+
+  const tpl = normalizeTemplateObj({
+    key, nameAr: nameAr || nameEn, nameEn: nameEn || nameAr,
+    redFlags: rf, history: hx, exam: ex, ddx, orders: ord, updatedAt: Date.now()
+  });
+
+  customTemplates[key] = tpl;
+  populateComplaintSelects();
+  resetCustomTemplateForm();
+  renderCustomTemplatesList();
+  showToast(t("toastTplSaved"));
+
+  const flat = templateToStorage(tpl);
+  await localDB.saveTemplate(flat);
+  if (cloudUser) cloudSaveTemplate(flat).catch(() => updateSyncBadge("error"));
+}
+
+function editCustomTemplate(key) {
+  const g = customTemplates[key];
+  if (!g) return;
+  document.getElementById("ctEditKey").value = key;
+  document.getElementById("ctNameAr").value = g.name.ar || "";
+  document.getElementById("ctNameEn").value = g.name.en || "";
+  document.getElementById("ctRedFlags").value = (g.redFlags.ar || []).join("\n");
+  document.getElementById("ctHistory").value = (g.history.ar || []).join("\n");
+  document.getElementById("ctExam").value = (g.exam.ar || []).join("\n");
+  document.getElementById("ctDdx").value = (g.ddx || []).join(", ");
+  document.getElementById("ctOrders").value = (g.orders.ar || []).join("\n");
+}
+
+async function deleteCustomTemplate(key) {
+  if (!confirm(lang === "ar" ? "حذف هذا القالب الخاص؟" : "Delete this custom template?")) return;
+  delete customTemplates[key];
+  populateComplaintSelects();
+  renderCustomTemplatesList();
+  showToast(t("toastTplDeleted"));
+  await localDB.deleteTemplate(key);
+  if (cloudUser) cloudDeleteTemplate(key).catch(() => {});
+}
+
+function resetCustomTemplateForm() {
+  ["ctEditKey", "ctNameAr", "ctNameEn", "ctRedFlags", "ctHistory", "ctExam", "ctDdx", "ctOrders"].forEach((id) => {
+    document.getElementById(id).value = "";
+  });
+}
+
+function renderCustomTemplatesList() {
+  const keys = Object.keys(customTemplates);
+  document.getElementById("customCountSpan").textContent = keys.length;
+  const cont = document.getElementById("customTemplatesList");
+  if (!keys.length) {
+    cont.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted);padding:10px 0;">${t("noCustomTpls")}</div>`;
+    return;
+  }
+  cont.innerHTML = keys.map((k) => {
+    const g = customTemplates[k];
+    return `<div class="task-row">
+      <div>
+        <b>⭐ ${escapeHtml(g.name.ar)}</b> <small style="color:var(--text-muted);">(${escapeHtml(g.name.en)})</small>
+        <div style="font-size:11.5px;color:var(--text-muted);">Red Flags: ${(g.redFlags.ar || []).length} • Hx: ${(g.history.ar || []).length} • Orders: ${(g.orders.ar || []).length}</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn btn-sm" onclick="ERFlow.editCustomTemplate('${escapeAttr(k)}')">✏️ ${t("btnEdit")}</button>
+        <button class="btn btn-sm btn-danger" onclick="ERFlow.deleteCustomTemplate('${escapeAttr(k)}')">🗑</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+// ===================== CLOUD SYNC (FIREBASE AUTH + FIRESTORE) & BACKUP =====================
+function openCloudModal() {
+  renderCloudAuthUI();
+  document.getElementById("cloudStatusMsg").textContent = "";
+  openModal("cloudModal");
+}
+
+function renderCloudAuthUI() {
+  const area = document.getElementById("cloudAuthArea");
+  const fbBox = document.getElementById("cloudStandaloneFallback");
+  const fbLink = document.getElementById("cloudStandaloneLink");
+  if (!area) return;
+
+  if (fbLink) fbLink.href = getStandaloneBrowserUrl();
+  if (fbBox) fbBox.style.display = isEmbeddedPreview() ? "block" : "none";
+
+  if (!isFirebaseReady()) {
+    area.innerHTML = `<div style="font-size:12.5px;color:var(--yellow);font-weight:700;">
+      ⚠️ ${lang === "ar" ? "التطبيق يعمل حالياً في الوضع المحلي (IndexedDB فقط) لعدم توفر اتصال Firebase." : "Running in local IndexedDB-only mode (Firebase unavailable)."}
+    </div>`;
+    return;
+  }
+
+  if (cloudUser) {
+    area.innerHTML = `
+      <div class="auth-user-card">
+        <div class="auth-user-info">
+          ${cloudUser.photoURL ? `<img class="auth-avatar" src="${escapeHtml(cloudUser.photoURL)}" alt="avatar" referrerpolicy="no-referrer" />` : `<div class="auth-avatar" style="display:grid;place-items:center;background:var(--primary);color:#fff;font-weight:900;">${escapeHtml((cloudUser.displayName || "D")[0])}</div>`}
+          <div>
+            <div style="font-size:13.5px;font-weight:800;">${escapeHtml(cloudUser.displayName || cloudUser.email)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(cloudUser.email || "")} • Firestore Real-Time</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-primary" onclick="ERFlow.forceCloudSync()">${t("btnForceSync")}</button>
+          <button class="btn btn-sm" onclick="ERFlow.handleSignOut()">${t("btnSignOut")}</button>
+        </div>
+      </div>`;
+  } else {
+    area.innerHTML = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button class="btn btn-primary" onclick="ERFlow.handleGoogleSignIn()">${t("btnSignInGoogle")}</button>
+      </div>`;
+  }
+}
+
+async function handleGoogleSignIn() {
+  const msg = document.getElementById("cloudStatusMsg");
+  msg.style.color = "var(--yellow)";
+  msg.textContent = lang === "ar" ? "⏳ جاري فتح نافذة تسجيل الدخول بحساب Google..." : "⏳ Opening Google Sign-In...";
+  try {
+    await signInWithGoogle();
+    msg.style.color = "var(--green)";
+    msg.textContent = lang === "ar" ? "✅ تم تسجيل الدخول وتفعيل المزامنة الفورية!" : "✅ Signed in! Real-time sync active.";
+    showToast(lang === "ar" ? "تم تسجيل الدخول بحساب Google" : "Signed in with Google");
+  } catch (err) {
+    const code = err?.code || "";
+    msg.style.color = "var(--red)";
+    msg.textContent = "❌ " + (err?.message || String(err));
+    if (["auth/popup-blocked", "auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/unauthorized-domain"].includes(code)) {
+      const fbBox = document.getElementById("cloudStandaloneFallback");
+      if (fbBox) fbBox.style.display = "block";
+    }
+  }
+}
+
+async function handleSignOut() {
+  await signOutUser();
+  cloudUser = null;
+  updateSyncBadge("local");
+  renderCloudAuthUI();
+  showToast(lang === "ar" ? "تم تسجيل الخروج — بياناتك محفوظة محلياً" : "Signed out — local data kept safely");
+}
+
+async function forceCloudSync() {
+  if (!cloudUser) return;
+  const msg = document.getElementById("cloudStatusMsg");
+  updateSyncBadge("syncing");
+  try {
+    await mergeLocalToCloud({
+      patients,
+      archives: shiftArchives,
+      templates: Object.values(customTemplates).map(templateToStorage)
+    });
+    await savePrefs(true);
+    updateSyncBadge("connected");
+    msg.style.color = "var(--green)";
+    msg.textContent = lang === "ar" ? "✅ تمت المزامنة الكاملة مع Firebase بنجاح." : "✅ Full Firebase sync completed.";
+    showToast(lang === "ar" ? "تمت المزامنة بنجاح" : "Synced successfully");
+  } catch (err) {
+    updateSyncBadge("error");
+    msg.style.color = "var(--red)";
+    msg.textContent = "❌ " + (err?.message || String(err));
+  }
+}
+
+function exportJson() {
+  const payload = {
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    patients,
+    shiftArchives,
+    customTemplates
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `er-flow-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  showToast(lang === "ar" ? "تم تنزيل النسخة الاحتياطية JSON" : "JSON backup downloaded");
+}
+
+function importJson(ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      const list = Array.isArray(parsed) ? parsed : parsed.patients;
+      if (!Array.isArray(list)) throw new Error("Invalid format");
+
+      patients = list.map((p) => ({ ...p, age: String(p.age ?? ""), updatedAt: Date.now() }));
+      await localDB.replaceAllPatients(patients);
+      if (cloudUser) {
+        updateSyncBadge("syncing");
+        try {
+          await cloudUpsertPatients(patients);
+          updateSyncBadge(navigator.onLine ? "connected" : "offline");
+        } catch {
+          updateSyncBadge("error");
+        }
+      }
+
+      if (Array.isArray(parsed.shiftArchives)) {
+        for (const a of parsed.shiftArchives) {
+          if (!shiftArchives.some((x) => x.id === a.id)) {
+            shiftArchives.push(a);
+            await localDB.saveArchive(a);
+            if (cloudUser) cloudSaveArchive(a).catch(() => updateSyncBadge("error"));
+          }
+        }
+        shiftArchives.sort((a, b) => (b.archivedAt || 0) - (a.archivedAt || 0));
+      }
+
+      if (parsed.customTemplates && typeof parsed.customTemplates === "object") {
+        for (const [k, raw] of Object.entries(parsed.customTemplates)) {
+          const tpl = normalizeTemplateObj({ ...raw, key: k });
+          customTemplates[k] = tpl;
+          const flat = templateToStorage(tpl);
+          await localDB.saveTemplate(flat);
+          if (cloudUser) cloudSaveTemplate(flat).catch(() => updateSyncBadge("error"));
+        }
+        populateComplaintSelects();
+      }
+
+      renderBoard();
+      closeModal("cloudModal");
+      showToast(lang === "ar" ? `تم استيراد ${patients.length} حالة بنجاح` : `Imported ${patients.length} patients`);
+    } catch {
+      showToast(lang === "ar" ? "تعذر قراءة ملف JSON" : "Failed to parse JSON file");
+    }
+  };
+  reader.readAsText(file);
+  ev.target.value = "";
+}
+
+function exportCurrentCsv() {
+  if (!patients.length) { showToast(lang === "ar" ? "لا توجد حالات للتصدير" : "No patients to export"); return; }
+  exportPatientsCsv(patients, getGuideLabelByLang, "er-flow-shift");
+  showToast(lang === "ar" ? "تم تنزيل جدول CSV" : "CSV exported");
+}
+
+async function loadDemoCases() {
+  const prevIds = patients.map((p) => p.id);
+  patients = getDemoPatients();
+  await localDB.replaceAllPatients(patients);
+  if (cloudUser) {
+    updateSyncBadge("syncing");
+    try {
+      await Promise.all(prevIds.map((id) => cloudDeletePatient(id)));
+      await cloudUpsertPatients(patients);
+      updateSyncBadge(navigator.onLine ? "connected" : "offline");
+    } catch {
+      updateSyncBadge("error");
+    }
+  }
+  renderBoard();
+  closeModal("cloudModal");
+  showToast(lang === "ar" ? "تم تحميل 4 حالات تجريبية" : "Loaded 4 demo patients");
+}
+
+async function clearDemoOrReset() {
+  const q = lang === "ar"
+    ? "هل تريد مسح جميع الحالات الحالية والبدء بمناوبة فارغة؟ (يُنصح بأرشفة المناوبة أولاً)"
+    : "Clear all active patients and start a fresh shift? (Consider archiving first)";
+  if (!confirm(q)) return;
+  const oldIds = patients.map((p) => p.id);
+  patients = [];
+  await localDB.replaceAllPatients([]);
+  if (cloudUser) oldIds.forEach((id) => cloudDeletePatient(id).catch(() => {}));
+  renderBoard();
+  showToast(lang === "ar" ? "تم تفريغ اللوحة لمناوبة جديدة" : "Board cleared for new shift");
+}
+
+// ===================== MODAL & CALCULATORS BRIDGE =====================
+function openModal(id) { document.getElementById(id)?.classList.add("open"); }
+function closeModal(id) { document.getElementById(id)?.classList.remove("open"); }
+
+function switchTab(tabId, btnEl) {
+  document.querySelectorAll("#detailModal .tab-pane").forEach((el) => el.classList.remove("active"));
+  document.querySelectorAll("#detailModal .tab-btn").forEach((el) => el.classList.remove("active"));
+  document.getElementById(tabId)?.classList.add("active");
+  if (btnEl) btnEl.classList.add("active");
+}
+
+async function appendCalcToPatient(summaryText) {
+  const p = patients.find((x) => x.id === selectedPatientId) || patients[0];
+  if (!p) return;
+  p.notes = p.notes ? (p.notes + "\n" + summaryText) : summaryText;
+  if (selectedPatientId === p.id && document.getElementById("detailModal").classList.contains("open")) {
+    document.getElementById("dNotes").value = p.notes;
+    renderDetailHandover(p);
+  }
+  renderBoard();
+  showToast(t("calcSavedToast"));
+  await persistPatientChange(p);
+}
+
+async function addCalcOrder(orderText) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  p.tasks = p.tasks || [];
+  if (!p.tasks.some((tk) => tk.text === orderText)) {
+    p.tasks.push({ id: "t-" + Date.now() + "-" + Math.floor(Math.random() * 100), text: orderText, done: false });
+    if (document.getElementById("detailModal").classList.contains("open")) {
+      renderDetailTasks(p);
+      renderDetailHandover(p);
+    }
+    renderBoard();
+    showToast("+ " + orderText);
+    await persistPatientChange(p);
+  } else {
+    showToast(lang === "ar" ? "موجود بالفعل في المهام" : "Already in tasks");
+  }
+}
+
+const calcs = createCalculatorsController({
+  getLang: () => lang,
+  t,
+  escapeHtml,
+  escapeAttr,
+  getPatients: () => patients,
+  openModal,
+  copyText,
+  appendCalcToPatient,
+  addCalcOrder
+});
+
+function openCalcForCurrentPatient() {
+  calcs.openCalcForPatient(selectedPatientId);
+}
+
+// ===================== KEYBOARD SHORTCUTS & GLOBAL EVENTS =====================
+document.querySelectorAll(".modal-backdrop").forEach((bd) => {
+  bd.addEventListener("click", (e) => { if (e.target === bd) bd.classList.remove("open"); });
+});
+
+document.addEventListener("click", () => closeSimpleMenu());
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+    closeSimpleMenu();
+    return;
+  }
+  // Ignore when typing in inputs
+  const tag = (document.activeElement?.tagName || "").toLowerCase();
+  if (["input", "textarea", "select"].includes(tag)) return;
+  if (document.querySelector(".modal-backdrop.open")) return;
+
+  if (e.key === "/") { e.preventDefault(); document.getElementById("searchInput")?.focus(); }
+  else if (e.key.toLowerCase() === "n") { e.preventDefault(); openAddModal(); }
+  else if (e.key.toLowerCase() === "c") { e.preventDefault(); calcs.openCalcModal(); }
+  else if (e.key.toLowerCase() === "a") { e.preventDefault(); openArchivesModal(); }
+  else if (e.key.toLowerCase() === "m") { e.preventDefault(); applyUiMode(uiMode === "simple" ? "pro" : "simple", true); }
+});
+
+window.addEventListener("online", () => {
+  if (cloudUser) updateSyncBadge("connected");
+});
+window.addEventListener("offline", () => {
+  if (cloudUser) updateSyncBadge("offline");
+});
+
+// ===================== BOOTSTRAP =====================
+async function init() {
+  await localDB.initAndMigrate();
+
+  const prefs = await localDB.getSettings();
+  theme = prefs.theme || "light";
+  lang = prefs.lang || "ar";
+  uiMode = prefs.uiMode || "simple";
+  viewType = prefs.viewType || "cards";
+
+  applyTheme(theme, false);
+  document.getElementById("viewCardsBtn")?.classList.toggle("active", viewType === "cards");
+  document.getElementById("viewTableBtn")?.classList.toggle("active", viewType === "table");
+
+  const storedTpls = await localDB.getAllTemplates();
+  storedTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
+
+  shiftArchives = await localDB.getAllArchives();
+
+  const storedPatients = await localDB.getAllPatients();
+  const demoSeeded = await localDB.hasInitializedDemoFlag();
+  if (storedPatients.length) {
+    patients = storedPatients;
+  } else if (!demoSeeded) {
+    patients = getDemoPatients();
+    await localDB.replaceAllPatients(patients);
+    await localDB.setInitializedDemoFlag();
+  }
+
+  applyUiMode(uiMode, false);
+  setLanguage(lang, false);
+
+  // Initialize Firebase Firestore + Auth (gracefully degrades to IndexedDB-only if offline)
+  const fbInfo = await initFirebase();
+  if (fbInfo.ready) {
+    observeAuth({
+      onSignedIn: async (user) => {
+        cloudUser = user;
+        updateSyncBadge("syncing");
+        renderCloudAuthUI();
+        // Push/merge any offline local items once on sign-in
+        try {
+          await mergeLocalToCloud({
+            patients,
+            archives: shiftArchives,
+            templates: Object.values(customTemplates).map(templateToStorage)
+          });
+        } catch (err) {
+          console.warn("Merge warning:", err);
+        }
+      },
+      onSignedOut: () => {
+        cloudUser = null;
+        updateSyncBadge("local");
+        renderCloudAuthUI();
+      },
+      onPatientsSnapshot: async (remotePatients, fromCache) => {
+        patients = remotePatients;
+        await localDB.replaceAllPatients(patients);
+        renderBoard();
+        if (document.getElementById("detailModal").classList.contains("open") && selectedPatientId) {
+          const p = patients.find((x) => x.id === selectedPatientId);
+          if (p) refreshDetailModalContent(p);
+        }
+        updateSyncBadge(fromCache && !navigator.onLine ? "offline" : "connected");
+      },
+      onArchivesSnapshot: async (remoteArchives) => {
+        shiftArchives = remoteArchives;
+        await localDB.replaceAllArchives(shiftArchives);
+        if (document.getElementById("archivesModal").classList.contains("open")) renderArchivesList();
+      },
+      onTemplatesSnapshot: async (remoteTpls) => {
+        customTemplates = {};
+        remoteTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
+        await localDB.replaceAllTemplates(remoteTpls);
+        populateComplaintSelects();
+        if (document.getElementById("templatesModal").classList.contains("open")) renderCustomTemplatesList();
+      },
+      onSettingsSnapshot: async (remotePrefs) => {
+        if (!remotePrefs) return;
+        if (remotePrefs.theme && remotePrefs.theme !== theme) applyTheme(remotePrefs.theme, false);
+        if (remotePrefs.viewType && remotePrefs.viewType !== viewType) {
+          viewType = remotePrefs.viewType;
+          document.getElementById("viewCardsBtn")?.classList.toggle("active", viewType === "cards");
+          document.getElementById("viewTableBtn")?.classList.toggle("active", viewType === "table");
+        }
+        if (remotePrefs.uiMode && remotePrefs.uiMode !== uiMode) applyUiMode(remotePrefs.uiMode, false);
+        if (remotePrefs.lang && remotePrefs.lang !== lang) setLanguage(remotePrefs.lang, false);
+        await localDB.saveSettings({ uiMode, lang, theme, viewType, updatedAt: remotePrefs.updatedAt || Date.now() });
+      },
+      onStatus: (st) => updateSyncBadge(st),
+      onError: () => updateSyncBadge("error")
+    });
+  } else {
+    updateSyncBadge("local");
+  }
+
+  // Refresh timers & LOS every 30s
+  setInterval(renderBoard, 30000);
+}
+
+// Expose clean global namespace for inline HTML handlers
+window.ERFlow = {
+  t,
+  copyText,
+  setUiMode: (m) => applyUiMode(m, true),
+  setViewType,
+  toggleLanguage,
+  toggleDark,
+  toggleSimpleMenu,
+  closeSimpleMenu,
+  toggleOptionalAddFields,
+  setFilter,
+  setStatus,
+  toggleCustomComplaintInput,
+  openAddModal,
+  saveNewPatient,
+  openDetailModal,
+  addVitalReading,
+  toggleGuideCheck,
+  addOrderToTasks,
+  changeCurrentComplaint,
+  updateCurrentField,
+  applyContingency,
+  addTaskToCurrent,
+  toggleTask,
+  removeTask,
+  deleteCurrentPatient,
+  openCalcForCurrentPatient,
+  setHandoverMode,
+  setHandoverLang,
+  printCurrentHandover,
+  exportShiftReport,
+  setShiftReportMode,
+  setShiftReportLang,
+  printShiftReport,
+  openArchivesModal,
+  archiveCurrentShift,
+  viewArchiveHandover,
+  printArchiveReport,
+  exportArchiveCsv,
+  restoreArchive,
+  deleteArchive,
+  openTemplatesModal,
+  saveCustomTemplate,
+  editCustomTemplate,
+  deleteCustomTemplate,
+  resetCustomTemplateForm,
+  openCloudModal,
+  handleGoogleSignIn,
+  handleSignOut,
+  forceCloudSync,
+  exportJson,
+  importJson,
+  exportCurrentCsv,
+  loadDemoCases,
+  clearDemoOrReset,
+  openModal,
+  closeModal,
+  switchTab,
+  appendCalcToPatient,
+  addCalcOrder,
+  renderBoard,
+  calcs
+};
+
+init();
