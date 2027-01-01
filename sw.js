@@ -2,7 +2,7 @@
 // Uses Network-First for all same-origin app assets so HTML/JS/CSS always stay in sync on updates,
 // while falling back seamlessly to offline cache when hospital Wi-Fi drops.
 
-const CACHE_NAME = "er-flow-v3-6";
+const CACHE_NAME = "er-flow-v3-7";
 const STATIC_ASSETS = [
   "./",
   "./index.html",

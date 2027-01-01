@@ -931,7 +931,10 @@ th { background: var(--surface-2); font-weight: 800; color: var(--text-muted); }
 }
 
 /* ===================== HIGH-CONTRAST READABILITY POLISH ===================== */
-.card { border-width: 1.5px; }
+.card { border-width: 1.5px; cursor: pointer; }
+.card:hover { transform: translateY(-2px); border-color: var(--primary); }
+.board-row-clickable { cursor: pointer; }
+.board-row-clickable:hover td { background: var(--primary-soft) !important; }
 .chip { font-size: 11.5px; font-weight: 800; }
 .tasks-preview { color: var(--text); font-weight: 600; }
 .v-lbl, .v-sub, .kpi-lbl, .stat-pill .lbl, .field label, th { color: var(--text-muted); font-weight: 800; }

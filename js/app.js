@@ -691,14 +691,14 @@ function renderSimpleCard(p) {
       <span class="chip ${newsChipClass}" style="margin-inline-start:auto;">NEWS2: ${lv.news2}</span>
     </div>` : `<div style="font-size:12px;color:var(--text-muted);">${t("noVitalsYet")}</div>`}
 
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;" onclick="event.stopPropagation()">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         ${timerHtml}
         ${pendingCount ? `<span class="chip">📌 ${pendingCount}</span>` : ""}
         ${lv?.shockIndex >= 0.9 ? `<span class="chip ${lv.shockIndex >= 1.0 ? "red" : "yellow"}">SI ${lv.shockIndex.toFixed(2)}</span>` : ""}
         ${renderAbnormalLabChips(p, 2)}
       </div>
-      <div style="display:flex;gap:5px;">
+      <div style="display:flex;gap:5px;" onclick="event.stopPropagation()">
         <button class="btn btn-primary btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">${t("btnCardVitals")}</button>
         <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabLabs')">${t("btnCardLabs")}</button>
         <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabHandover')">${t("btnCardHandover")}</button>
@@ -719,12 +719,12 @@ function renderProCard(p) {
   if (lv) {
     const isCriticalVitals = lv.news2 >= 7 || lv.qsofa >= 2 || lv.hasRedSingle || (lv.map && lv.map < 65) || (lv.shockIndex && lv.shockIndex >= 1.0);
     if (isCriticalVitals && p.status !== "red") {
-      suggestionHtml = `<div class="suggestion-box upgrade">
+      suggestionHtml = `<div class="suggestion-box upgrade" onclick="event.stopPropagation()">
         <span>${t("upgradeHint")} (NEWS2: ${lv.news2}${lv.shockIndex >= 1.0 ? ", SI: " + lv.shockIndex.toFixed(2) : ""})</span>
         <button class="btn btn-sm btn-danger" onclick="ERFlow.setStatus('${p.id}','red')">${t("btnUpgrade")}</button>
       </div>`;
     } else if (p.status === "red" && lv.news2 <= 2 && lv.qsofa === 0 && !lv.hasRedSingle && p.vitalsHistory.length >= 2) {
-      suggestionHtml = `<div class="suggestion-box downgrade">
+      suggestionHtml = `<div class="suggestion-box downgrade" onclick="event.stopPropagation()">
         <span>${t("downgradeHint")} (NEWS2: ${lv.news2})</span>
         <button class="btn btn-sm btn-success" onclick="ERFlow.setStatus('${p.id}','green')">${t("btnDowngrade")}</button>
       </div>`;
@@ -746,7 +746,7 @@ function renderProCard(p) {
     : `<span class="timer-pill">${t("reassessIn")} ${rem}${t("minShort")}</span>`;
 
   return `
-  <article class="card t-${p.status}">
+  <article class="card t-${p.status}" role="button" tabindex="0" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ERFlow.openDetailModal('${p.id}','tabVitals');}">
     <div class="card-head">
       <div>
         <div class="bed-badge">
@@ -759,7 +759,7 @@ function renderProCard(p) {
           ${p.workingDx ? `<span class="dx-tag">Dx: ${escapeHtml(p.workingDx)}</span>` : ""}
         </div>
       </div>
-      <div class="status-switcher">
+      <div class="status-switcher" onclick="event.stopPropagation()">
         <button class="st-dot c-red ${p.status === "red" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','red')" title="${t("st_red_full")}"></button>
         <button class="st-dot c-yellow ${p.status === "yellow" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','yellow')" title="${t("st_yellow_full")}"></button>
         <button class="st-dot c-green ${p.status === "green" ? "active" : ""}" onclick="ERFlow.setStatus('${p.id}','green')" title="${t("st_green_full")}"></button>
@@ -792,7 +792,7 @@ function renderProCard(p) {
       ${timerHtml}
     </div>
 
-    <div class="card-footer">
+    <div class="card-footer" onclick="event.stopPropagation()">
       <button class="btn btn-primary btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">${t("btnCardVitals")}</button>
       <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabLabs')">${t("btnCardLabs")}</button>
       <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabGuide')">${t("btnCardGuide")}</button>
@@ -811,7 +811,7 @@ function renderBoardTable(list) {
       : `<span class="timer-pill">${rem}${t("minShort")}</span>`;
     const newsCls = !lv ? "" : (lv.news2 >= 7 ? "red" : (lv.news2 >= 5 ? "yellow" : "green"));
     return `
-      <tr>
+      <tr class="board-row-clickable" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">
         <td style="text-align:start;font-weight:800;"><span class="status-bar-dot ${p.status}"></span>${escapeHtml(p.bed)}</td>
         <td>${escapeHtml(p.sex)}/${escapeHtml(String(p.age || "?"))}</td>
         <td style="text-align:start;white-space:normal;max-width:240px;">
@@ -825,9 +825,10 @@ function renderBoardTable(list) {
           ${lv?.map != null ? `<span class="chip ${lv.map < 65 ? "red" : ""}">MAP:${lv.map}</span>` : ""}
         </td>
         <td>${timerHtml}</td>
-        <td>
+        <td onclick="event.stopPropagation()">
           <button class="btn btn-primary btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">${t("btnCardOpen")}</button>
-          <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabHandover')">🎙️</button>
+          <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabLabs')" title="${t("tabLabs")}">🧪</button>
+          <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabHandover')" title="${t("tabHandover")}">🎙️</button>
         </td>
       </tr>`;
   }).join("");
