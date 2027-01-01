@@ -1,8 +1,11 @@
-// 4 Additional ER Clinical Calculators (Bringing total to 12):
+// 5 Additional ER Clinical Calculators (Bringing total to 13):
 // 9. CHA2DS2-VASc (AFib Stroke Risk)
 // 10. Parkland Burn Fluid Formula
 // 11. PECARN Pediatric Head Trauma Rule
 // 12. Rapid NIHSS (Stroke Severity)
+// 13. IV Drip & Vasopressor Titration (mL/hr)
+
+import { IV_DRIP_PRESETS, calculateDripRate } from "./iv-drips.js";
 
 const CHADS_ITEMS = [
   { id: "c_chf", pts: 1, ar: "C — فشل القلب أو ضعف البطين الأيسر (CHF / LVEF ≤ 40%)", en: "C — Congestive Heart Failure / LV dysfunction" },
@@ -348,6 +351,130 @@ export function attachExtraCalculators(baseApi, ctx, getLinkedPatientId) {
     }).join("") + `</div>`;
   }
 
+  // --- 13. IV DRIP & VASOPRESSOR TITRATION ---
+  let selectedDripKey = IV_DRIP_PRESETS[0].key;
+  let lastDripSummary = "";
+  let lastDripOrder = "";
+
+  function getDripPreset() {
+    return IV_DRIP_PRESETS.find((x) => x.key === selectedDripKey) || IV_DRIP_PRESETS[0];
+  }
+
+  function selectIvDrip(key) {
+    selectedDripKey = key;
+    const preset = getDripPreset();
+    const amtEl = document.getElementById("dripDrugAmt");
+    const volEl = document.getElementById("dripVolMl");
+    const doseEl = document.getElementById("dripDose");
+    if (amtEl) amtEl.value = preset.defaultMg;
+    if (volEl) volEl.value = preset.defaultVolMl;
+    if (doseEl) {
+      doseEl.min = preset.doseMin;
+      doseEl.max = preset.doseMax;
+      doseEl.step = preset.doseStep;
+      doseEl.value = preset.defaultDose;
+    }
+    renderIvDrips();
+  }
+
+  function resetIvDrips() {
+    const wtEl = document.getElementById("dripWeight");
+    if (wtEl) wtEl.value = "70";
+    selectIvDrip(IV_DRIP_PRESETS[0].key);
+  }
+
+  function renderIvDrips() {
+    const l = lang();
+    const isDe = l === "de";
+    const isAr = l === "ar";
+    const selEl = document.getElementById("dripDrugSelect");
+    const outEl = document.getElementById("ivDripsOutput");
+    if (!selEl || !outEl) return;
+
+    if (!selEl.options.length || selEl.dataset.lang !== l) {
+      selEl.dataset.lang = l;
+      selEl.innerHTML = IV_DRIP_PRESETS.map((pr) =>
+        `<option value="${pr.key}" ${pr.key === selectedDripKey ? "selected" : ""}>${esc(pr.name[l] || pr.name.en)}</option>`
+      ).join("");
+    }
+    selEl.value = selectedDripKey;
+
+    const preset = getDripPreset();
+    const wtEl = document.getElementById("dripWeight");
+    const amtEl = document.getElementById("dripDrugAmt");
+    const volEl = document.getElementById("dripVolMl");
+    const doseEl = document.getElementById("dripDose");
+    const wtWrap = document.getElementById("dripWeightField");
+    const amtLbl = document.getElementById("dripAmtLabel");
+    const doseLbl = document.getElementById("dripDoseLabel");
+
+    if (amtEl && !amtEl.value) amtEl.value = preset.defaultMg;
+    if (volEl && !volEl.value) volEl.value = preset.defaultVolMl;
+    if (doseEl && !doseEl.value) {
+      doseEl.min = preset.doseMin;
+      doseEl.max = preset.doseMax;
+      doseEl.step = preset.doseStep;
+      doseEl.value = preset.defaultDose;
+    }
+    if (wtEl && !wtEl.value) wtEl.value = "70";
+    if (wtWrap) wtWrap.style.opacity = preset.weightBased ? "1" : "0.5";
+    const unitAmt = preset.amountUnit || "mg";
+    if (amtLbl) amtLbl.textContent = isDe ? `Wirkstoffmenge (${unitAmt})` : (isAr ? `كمية الدواء (${unitAmt})` : `Drug Amount (${unitAmt})`);
+    if (doseLbl) doseLbl.textContent = `${isDe ? "Zieldosis" : (isAr ? "الجرعة المطلوبة" : "Target Dose")} (${preset.unit})`;
+
+    const w = Number(wtEl?.value) || 70;
+    const dose = Number(doseEl?.value) || 0;
+    const drugAmount = Number(amtEl?.value) || 0;
+    const volumeMl = Number(volEl?.value) || 0;
+    const calc = calculateDripRate({ preset, weightKg: w, dose, drugAmount, volumeMl });
+
+    if (!calc) {
+      lastDripSummary = "";
+      lastDripOrder = "";
+      outEl.innerHTML = `<div class="empty-state" style="padding:18px;"><b>${isAr ? "أدخل الجرعة والتركيز لحساب معدل المضخة (mL/hr)" : "Enter target dose and dilution to calculate pump rate (mL/hr)."}</b></div>`;
+      return;
+    }
+
+    const overRange = dose > preset.doseMax;
+    const cls = overRange ? "res-red" : "res-green";
+    const drugShort = preset.name.en;
+    lastDripSummary = `${drugShort}: ${dose} ${preset.unit}${preset.weightBased ? ` (Wt ${w}kg)` : ""} [${drugAmount}${unitAmt}/${volumeMl}mL = ${calc.concLabel}] → Pump: ${calc.mlPerHr} mL/hr (${calc.totalDosePerHrLabel})`;
+    lastDripOrder = `IV ${drugShort} (${drugAmount}${unitAmt} in ${volumeMl}mL) @ ${calc.mlPerHr} mL/hr (${dose} ${preset.unit})`;
+
+    outEl.innerHTML = `
+      <div class="calc-result-card ${cls}">
+        <div class="calc-score-top">
+          <div>
+            <div class="calc-tier">${esc(preset.name[l] || preset.name.en)}</div>
+            <div class="calc-rec">
+              ${isDe ? "Konzentration:" : (isAr ? "التركيز:" : "Concentration:")} <b dir="ltr">${esc(calc.concLabel)}</b> •
+              ${isDe ? "Gesamtrate:" : (isAr ? "المعدل الكلي:" : "Total Rate:")} <b dir="ltr">${esc(calc.totalDosePerHrLabel)}</b>
+            </div>
+            <div style="font-size:11.5px;margin-top:3px;color:var(--text-muted);" dir="ltr">
+              ${isAr ? "المدى المعتاد:" : "Usual Range:"} <b>${esc(preset.rangeText)}</b>
+              ${overRange ? ` • <b style="color:var(--red);">⚠️ ${isAr ? "جرعة مرتفعة — تحقق مرتين!" : "HIGH DOSE — Double check!"}</b>` : ""}
+            </div>
+          </div>
+          <div style="text-align:center;">
+            <div class="drip-rate-big" dir="ltr">${calc.mlPerHr}</div>
+            <div style="font-size:12px;font-weight:800;color:var(--text-muted);">mL / hr</div>
+          </div>
+        </div>
+        <div class="drip-note-box">💡 ${esc(preset.dilutionNote[l] || preset.dilutionNote.en)}</div>
+        <div class="calc-actions-row">
+          <button class="btn btn-sm btn-primary" onclick="ERFlow.calcs.copyIvDrip()">${t("calcCopyBtn")}</button>
+          ${getLinkedPatientId() ? `
+            <button class="btn btn-sm btn-success" onclick="ERFlow.calcs.saveIvDrip()">${t("calcSaveToNoteBtn")}</button>
+            <button class="btn btn-sm" onclick="ERFlow.calcs.addIvDripOrder()">${t("calcAddOrderBtn")}</button>
+          ` : ""}
+        </div>
+      </div>`;
+  }
+
+  function copyIvDrip() { if (lastDripSummary) ctx.copyText(lastDripSummary, t("calcCopiedToast")); }
+  function saveIvDrip() { if (lastDripSummary) ctx.appendCalcToPatient(lastDripSummary); }
+  function addIvDripOrder() { if (lastDripOrder) ctx.addCalcOrder(lastDripOrder); }
+
   return {
     autoFillFromPatient,
     renderExtras() {
@@ -355,6 +482,7 @@ export function attachExtraCalculators(baseApi, ctx, getLinkedPatientId) {
       renderParkland();
       renderPecarn();
       renderNihss();
+      renderIvDrips();
     },
     toggleChads,
     resetChads,
@@ -366,6 +494,12 @@ export function attachExtraCalculators(baseApi, ctx, getLinkedPatientId) {
     togglePecarn,
     resetPecarn,
     setNihssVal,
-    resetNihss
+    resetNihss,
+    selectIvDrip,
+    renderIvDrips,
+    resetIvDrips,
+    copyIvDrip,
+    saveIvDrip,
+    addIvDripOrder
   };
 }

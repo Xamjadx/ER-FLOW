@@ -9,7 +9,7 @@ rules_version = '2';
 //    intervalMin (int, 5..240), createdAt (int, 1..4102444800000, immutable),
 //    updatedAt (int, >= createdAt, <= 4102444800000), notes (string, 0..5000),
 //    vitalsHistory (list, <= 120), checkedItems (list, <= 100), tasks (list, <= 100),
-//    labs (optional list, <= 30)
+//    labs (optional list, <= 30), goldenTimes (optional map of <= 9 whitelisted KPI keys to epoch ms int)
 // 2. Subcollection users/{userId}/shiftArchives/{archiveId}:
 //    ownerId (string, == userId, immutable, 1..128), title (string, 1..160),
 //    archivedAt (int, 1..4102444800000, immutable), patientCount (int, 0..150 == patients.size()),
@@ -65,6 +65,24 @@ service cloud.firestore {
       return val is int && val >= 1 && val <= 4102444800000;
     }
 
+    function isValidGoldenTimesMap(gt) {
+      return gt is map
+        && gt.size() <= 9
+        && gt.keys().hasOnly([
+          'ecg_10', 'ct_20', 'tpa_45', 'abx_60', 'lactate_30',
+          'epi_5', 'dka_fluids_30', 'efast_15', 'analgesia_30'
+        ])
+        && (!('ecg_10' in gt) || isValidEpochMs(gt.ecg_10))
+        && (!('ct_20' in gt) || isValidEpochMs(gt.ct_20))
+        && (!('tpa_45' in gt) || isValidEpochMs(gt.tpa_45))
+        && (!('abx_60' in gt) || isValidEpochMs(gt.abx_60))
+        && (!('lactate_30' in gt) || isValidEpochMs(gt.lactate_30))
+        && (!('epi_5' in gt) || isValidEpochMs(gt.epi_5))
+        && (!('dka_fluids_30' in gt) || isValidEpochMs(gt.dka_fluids_30))
+        && (!('efast_15' in gt) || isValidEpochMs(gt.efast_15))
+        && (!('analgesia_30' in gt) || isValidEpochMs(gt.analgesia_30));
+    }
+
     function isValidPatient(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'bed', 'age', 'sex', 'status', 'complaint', 'customComplaint',
@@ -76,7 +94,7 @@ service cloud.firestore {
           'ownerId', 'bed', 'age', 'sex', 'status', 'complaint', 'customComplaint',
           'workingDx', 'disposition', 'consultTeam', 'givenMeds', 'contingency',
           'intervalMin', 'createdAt', 'updatedAt', 'notes', 'vitalsHistory',
-          'checkedItems', 'tasks', 'labs'
+          'checkedItems', 'tasks', 'labs', 'goldenTimes'
         ])
         && data.ownerId == userId
         && isValidString(data.ownerId, 1, 128)
@@ -99,7 +117,8 @@ service cloud.firestore {
         && data.vitalsHistory is list && data.vitalsHistory.size() <= 120
         && data.checkedItems is list && data.checkedItems.size() <= 100
         && data.tasks is list && data.tasks.size() <= 100
-        && (!('labs' in data) || (data.labs is list && data.labs.size() <= 30));
+        && (!('labs' in data) || (data.labs is list && data.labs.size() <= 30))
+        && (!('goldenTimes' in data) || isValidGoldenTimesMap(data.goldenTimes));
     }
 
     function isValidCountsMap(counts, expectedTotal) {

@@ -24,7 +24,8 @@
         "vitalsHistory": { "type": "array" },
         "checkedItems": { "type": "array" },
         "tasks": { "type": "array" },
-        "labs": { "type": "array", "description": "Up to 30 structured clinical lab panels (without raw photos)." }
+        "labs": { "type": "array", "description": "Up to 30 structured clinical lab panels (without raw photos)." },
+        "goldenTimes": { "type": "object", "description": "Optional map of completed CBAHI/MOH Golden Time KPI milestone keys to epoch ms timestamps (strictly whitelisted 9 keys)." }
       },
       "required": ["ownerId", "bed", "sex", "status", "complaint", "intervalMin", "createdAt", "updatedAt"]
     },

@@ -1023,5 +1023,150 @@ th { background: var(--surface-2); font-weight: 800; color: var(--text-muted); }
   flex-shrink: 0;
 }
 
+/* ===================== v4.0 GOLDEN TIME KPIs ===================== */
+.golden-kpi-bar {
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.golden-kpi-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.golden-kpi-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.golden-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform .1s ease, border-color .15s ease;
+}
+.golden-pill:hover { transform: translateY(-1px); border-color: var(--primary); }
+.golden-pill.done-met { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+.golden-pill.done-late { background: var(--yellow-bg); border-color: var(--yellow-border); color: var(--yellow); }
+.golden-pill.overdue { background: var(--red-bg); border-color: var(--red-border); color: var(--red); animation: pulseOverdue 1.8s infinite; }
+.golden-pill.due-soon { background: var(--yellow-bg); border-color: var(--yellow-border); color: var(--yellow); }
+@keyframes pulseOverdue {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.25); }
+  50% { box-shadow: 0 0 0 5px rgba(220, 38, 38, 0); }
+}
+
+/* ===================== v4.0 LAB DELTA / TREND TRACKER ===================== */
+.lab-trend-card {
+  background: var(--surface-2);
+  border: 1.5px solid var(--primary);
+  border-radius: 12px;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+}
+.lab-trend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.lab-trend-item {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-inline-start: 4px solid var(--primary);
+  border-radius: 9px;
+  padding: 7px 10px;
+}
+.lab-trend-item.tone-red { border-inline-start-color: var(--red); background: var(--red-bg); }
+.lab-trend-item.tone-yellow { border-inline-start-color: var(--yellow); background: var(--yellow-bg); }
+.lab-trend-item.tone-green { border-inline-start-color: var(--green); background: var(--green-bg); }
+.lab-trend-alert {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+/* ===================== v4.0 CLINICAL SAFETY CHECK ===================== */
+.safety-banner {
+  border-radius: 12px;
+  padding: 11px 14px;
+  margin-bottom: 12px;
+  font-weight: 800;
+  border: 1.5px solid var(--border);
+}
+.safety-banner.tier-high { background: var(--red-bg); border-color: var(--red-border); color: var(--red); }
+.safety-banner.tier-moderate { background: var(--yellow-bg); border-color: var(--yellow-border); color: var(--yellow); }
+.safety-banner.tier-clear { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+.safety-item {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-inline-start: 4px solid var(--yellow);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 8px;
+}
+.safety-item.lvl-red { border-inline-start-color: var(--red); background: var(--red-bg); }
+.safety-item-title { font-size: 13px; font-weight: 900; margin-bottom: 3px; }
+.safety-item-detail { font-size: 12px; color: var(--text-muted); font-weight: 600; margin-bottom: 6px; }
+
+/* ===================== v4.0 VISUAL QR HANDOFF & IV DRIPS ===================== */
+.qr-box {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.qr-svg-frame {
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.qr-svg-frame svg {
+  display: block;
+  max-width: 240px;
+  width: 100%;
+  height: auto;
+}
+.drip-rate-big {
+  font-size: 32px;
+  font-weight: 900;
+  color: var(--primary);
+  line-height: 1.1;
+  letter-spacing: -0.5px;
+}
+.drip-note-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+
 
 

@@ -36,6 +36,10 @@ import {
 } from "./smart-intake.js";
 import { createLabsController } from "./labs-ui.js";
 import { getAbnormalLabsFromPatient, formatLabFlagArrow, evaluateLabStatus } from "./labs.js";
+import { GOLDEN_MILESTONES, getPatientGoldenMilestones, evaluateMilestone, renderGoldenCardChips } from "./golden-time.js";
+import { getDischargeTemplate, buildDischargePlainText, printDischargeSheet } from "./discharge.js";
+import { runClinicalSafetyCheck } from "./safety-check.js";
+import { generateQrSvg } from "./qrcode-gen.js";
 
 // ===================== STATE =====================
 let lang = "ar";
@@ -702,6 +706,7 @@ function renderSimpleCard(p) {
         ${timerHtml}
         ${pendingCount ? `<span class="chip">📌 ${pendingCount}</span>` : ""}
         ${lv?.shockIndex >= 0.9 ? `<span class="chip ${lv.shockIndex >= 1.0 ? "red" : "yellow"}">SI ${lv.shockIndex.toFixed(2)}</span>` : ""}
+        ${renderGoldenCardChips(p, lang)}
         ${renderAbnormalLabChips(p, 2)}
       </div>
       <div style="display:flex;gap:5px;" onclick="event.stopPropagation()">
@@ -788,8 +793,9 @@ function renderProCard(p) {
       ${lv.map != null ? `<span class="chip ${mapChipClass}">MAP: ${lv.map}</span>` : ""}
       ${lv.shockIndex != null ? `<span class="chip ${siChipClass}">SI: ${lv.shockIndex.toFixed(2)}</span>` : ""}
       ${(lv.alerts || []).slice(0, 2).map((a) => `<span class="chip ${a.level}">${escapeHtml(getAlertText(a))}</span>`).join("")}
+      ${renderGoldenCardChips(p, lang)}
       ${renderAbnormalLabChips(p, 2)}
-    </div>` : `<div style="font-size:12px;color:var(--text-muted);">${t("noVitalsYet")}</div>${renderAbnormalLabChips(p, 2) ? `<div class="chips-row">${renderAbnormalLabChips(p, 2)}</div>` : ""}`}
+    </div>` : `<div style="font-size:12px;color:var(--text-muted);">${t("noVitalsYet")}</div>${(renderGoldenCardChips(p, lang) || renderAbnormalLabChips(p, 2)) ? `<div class="chips-row">${renderGoldenCardChips(p, lang)}${renderAbnormalLabChips(p, 2)}</div>` : ""}`}
 
     ${suggestionHtml}
 
@@ -1276,6 +1282,8 @@ function renderDetailVitals(p) {
     ${lv.shockIndex != null ? `<span class="chip ${lv.shockIndex >= 1.0 ? "red" : (lv.shockIndex >= 0.9 ? "yellow" : "green")}">SI: ${lv.shockIndex.toFixed(2)}</span>` : ""}
     ${(lv.alerts || []).map((a) => `<span class="chip ${a.level}">${escapeHtml(getAlertText(a))}</span>`).join("")}` : "";
 
+  renderGoldenTimeBar(p);
+
   const tbody = document.getElementById("vitalsHistoryBody");
   if (!p.vitalsHistory || !p.vitalsHistory.length) {
     tbody.innerHTML = `<tr><td colspan="11" style="color:var(--text-muted);">${t("noVitalsYet")}</td></tr>`;
@@ -1300,6 +1308,90 @@ function renderDetailVitals(p) {
       <td><b>${v.qsofa}</b></td>
     </tr>`;
   }).join("");
+}
+
+function renderGoldenTimeBar(p) {
+  const cont = document.getElementById("goldenTimeContainer");
+  if (!cont || !p) return;
+  const list = getPatientGoldenMilestones(p);
+  const shownKeys = new Set(list.map((m) => m.key));
+  const extraOpts = Object.values(GOLDEN_MILESTONES).filter((m) => !shownKeys.has(m.key));
+  const isDe = lang === "de";
+  const isAr = lang === "ar";
+  const minU = isDe ? "Min" : (isAr ? "د" : "m");
+
+  const pillsHtml = list.map((m) => {
+    const st = evaluateMilestone(p, m);
+    const lbl = m.label[isDe ? "de" : (isAr ? "ar" : "en")] || m.label.en;
+    let cls = "";
+    let statusTxt = "";
+    if (st.done) {
+      cls = st.met ? "done-met" : "done-late";
+      statusTxt = st.met
+        ? `✓ ${st.achievedMin}${minU}`
+        : `✓ ${st.achievedMin}${minU} (${isAr ? "متأخر" : "Late"})`;
+    } else if (st.remainingMin < 0) {
+      cls = "overdue";
+      statusTxt = `⏰ +${Math.abs(st.remainingMin)}${minU}`;
+    } else {
+      cls = st.remainingMin <= 5 ? "due-soon" : "";
+      statusTxt = `⏱ ${st.remainingMin}${minU}`;
+    }
+    return `
+      <button type="button" class="golden-pill ${cls}" onclick="ERFlow.toggleGoldenMilestone('${m.key}')" title="${isAr ? "اضغط لتوثيق وقت الإنجاز (أو إلغائه)" : "Tap to log completion timestamp"}">
+        <span>${m.icon} ${escapeHtml(lbl)}</span>
+        <span style="padding:1px 6px;border-radius:999px;background:rgba(15,23,42,0.08);font-size:11px;">${statusTxt}</span>
+      </button>`;
+  }).join("");
+
+  const addSelectHtml = extraOpts.length ? `
+    <select class="btn btn-sm" style="padding:4px 8px;font-size:11.5px;" onchange="if(this.value){ERFlow.addGoldenMilestone(this.value);this.value='';}">
+      <option value="">+ ${isDe ? "Qualitätszeit hinzufügen" : (isAr ? "إضافة مؤقت جودة" : "Add KPI Timer")}</option>
+      ${extraOpts.map((m) => `<option value="${m.key}">${m.icon} ${escapeHtml(m.label[isDe ? "de" : (isAr ? "ar" : "en")] || m.label.en)}</option>`).join("")}
+    </select>` : "";
+
+  cont.innerHTML = `
+    <div class="golden-kpi-bar">
+      <div class="golden-kpi-head">
+        <span style="font-size:12.5px;font-weight:900;">⏱️ ${isDe ? "Golden-Time Qualitätszeiten (Notaufnahme KPIs)" : (isAr ? "مؤقتات الجودة المعتمدة في الطوارئ (Golden Time — CBAHI / MOH)" : "ER Golden Time Quality KPIs (CBAHI / MOH)")}</span>
+        ${addSelectHtml}
+      </div>
+      <div class="golden-kpi-grid">
+        ${pillsHtml || `<span style="font-size:12px;color:var(--text-muted);">${isAr ? "لا توجد مؤقتات نشطة لهذه الشكوى — يمكنك إضافة مؤقت من القائمة." : "No default KPI timers for this complaint — add any timer from the dropdown."}</span>`}
+      </div>
+    </div>`;
+}
+
+async function toggleGoldenMilestone(key) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p || !GOLDEN_MILESTONES[key]) return;
+  p.goldenTimes = (p.goldenTimes && typeof p.goldenTimes === "object") ? { ...p.goldenTimes } : {};
+  if (p.goldenTimes[key]) {
+    delete p.goldenTimes[key];
+    showToast(lang === "ar" ? "تم إلغاء توثيق المؤقت" : "KPI timestamp cleared");
+  } else {
+    p.goldenTimes[key] = Date.now();
+    const st = evaluateMilestone(p, GOLDEN_MILESTONES[key]);
+    showToast(lang === "ar"
+      ? `✅ تم توثيق الإنجاز خلال ${st.achievedMin} دقيقة`
+      : `✅ Logged completion at ${st.achievedMin} min`);
+  }
+  renderGoldenTimeBar(p);
+  renderDetailHandover(p);
+  renderBoard();
+  await persistPatientChange(p);
+}
+
+async function addGoldenMilestone(key) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p || !GOLDEN_MILESTONES[key]) return;
+  p.goldenTimes = (p.goldenTimes && typeof p.goldenTimes === "object") ? { ...p.goldenTimes } : {};
+  p.goldenTimes[key] = Date.now();
+  renderGoldenTimeBar(p);
+  renderDetailHandover(p);
+  renderBoard();
+  showToast(lang === "ar" ? "✅ تمت إضافة وتوثيق مؤقت الجودة" : "✅ Golden Time KPI added & logged");
+  await persistPatientChange(p);
 }
 
 async function addVitalReading() {
@@ -2180,7 +2272,10 @@ async function clearDemoOrReset() {
 
 // ===================== MODAL & CALCULATORS BRIDGE =====================
 function openModal(id) { document.getElementById(id)?.classList.add("open"); }
-function closeModal(id) { document.getElementById(id)?.classList.remove("open"); }
+function closeModal(id) {
+  if (id === "reportModal") stopQrCameraScan();
+  document.getElementById(id)?.classList.remove("open");
+}
 
 function switchTab(tabId, btnEl) {
   document.querySelectorAll("#detailModal .tab-pane").forEach((el) => el.classList.remove("active"));
@@ -2334,6 +2429,269 @@ async function importShiftTransferFromBox(rawOverride = null) {
   } catch {
     showToast(lang === "ar" ? "❌ كود أو رابط النقل غير صالح" : "❌ Invalid shift transfer code/link");
   }
+}
+
+// ===================== v4.0 VISUAL OFFLINE QR SHIFT HANDOFF =====================
+let qrScanStream = null;
+let qrScanRaf = null;
+
+function stopQrCameraScan() {
+  if (qrScanRaf) { cancelAnimationFrame(qrScanRaf); qrScanRaf = null; }
+  if (qrScanStream) {
+    qrScanStream.getTracks().forEach((tr) => { try { tr.stop(); } catch {} });
+    qrScanStream = null;
+  }
+}
+
+function showShiftQrCode() {
+  stopQrCameraScan();
+  const list = activeReportPatients || patients;
+  const cont = document.getElementById("shiftQrContainer");
+  if (!cont) return;
+  if (!list.length) {
+    showToast(lang === "ar" ? "لا توجد حالات لتوليد كود QR" : "No patients to generate QR");
+    return;
+  }
+  const { url } = buildShiftTransferUrl(list);
+  const ta = document.getElementById("transferCodeInput");
+  if (ta) ta.value = url;
+
+  const isDe = lang === "de";
+  const isAr = lang === "ar";
+  try {
+    const { svg, version } = generateQrSvg(url, { maxPx: 240 });
+    cont.style.display = "block";
+    cont.innerHTML = `
+      <div class="qr-box">
+        <div class="qr-svg-frame">${svg}</div>
+        <div style="font-size:12.5px;font-weight:800;">
+          📱 ${isDe
+            ? `QR-Code bereit (${list.length} Fälle • V${version}) — direkt mit jeder Smartphone-Kamera scannen!`
+            : (isAr
+              ? `كود QR جاهز (${list.length} حالات • V${version}) — وجّه كاميرا هاتف زميلك مباشرة لفتح واستيراد المناوبة!`
+              : `QR Ready (${list.length} cases • V${version}) — point incoming MD's phone camera directly to open & import!`)}
+        </div>
+        <div style="font-size:11px;color:var(--text-muted);">
+          🔒 ${isDe
+            ? "100% lokal im Browser generiert (Offline, Zero-PHI — kein externer Server)."
+            : (isAr
+              ? "يُنشأ الكود 100% محلياً على جهازك بدون إرسال أي بيانات لخادم خارجي (Zero-PHI)."
+              : "Generated 100% locally offline in browser — never touches an external QR server (Zero-PHI).")}
+        </div>
+        <button type="button" class="btn btn-sm" onclick="document.getElementById('shiftQrContainer').style.display='none'">✕ ${t("btnHide")}</button>
+      </div>`;
+  } catch {
+    cont.style.display = "block";
+    cont.innerHTML = `
+      <div class="qr-box" style="border-color:var(--yellow);">
+        <div style="font-size:12.5px;font-weight:800;color:var(--yellow);">
+          ⚠️ ${isAr
+            ? "عدد الحالات كبير على كود QR واحد — استخدم زر «نسخ رابط نقل المناوبة» أعلاه للإرسال الفوري."
+            : "Shift payload is too dense for a single QR code — use 'Copy Shift Transfer Link' above instead."}
+        </div>
+      </div>`;
+  }
+}
+
+async function startQrCameraScan() {
+  stopQrCameraScan();
+  const cont = document.getElementById("shiftQrContainer");
+  if (!cont) return;
+  const isDe = lang === "de";
+  const isAr = lang === "ar";
+
+  if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) {
+    cont.style.display = "block";
+    cont.innerHTML = `
+      <div class="qr-box">
+        <div style="font-size:12.5px;font-weight:800;color:var(--primary);">
+          📷 ${isDe
+            ? "Tipp: Öffne einfach die normale Kamera-App deines Smartphones und scanne den QR-Code — der Link öffnet & importiert die Schicht automatisch!"
+            : (isAr
+              ? "💡 نصيحة سريعة: افتح كاميرا الجوال العادية (آيفون / أندرويد) ووجّهها لكود QR على شاشة زميلك — سيفتح الرابط ويستورد المناوبة تلقائياً!"
+              : "💡 Tip: Point your iPhone/Android native Camera app directly at your colleague's QR code — it automatically opens & imports the shift!")}
+        </div>
+        <button type="button" class="btn btn-sm" onclick="document.getElementById('shiftQrContainer').style.display='none'">✕</button>
+      </div>`;
+    return;
+  }
+
+  try {
+    const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+    qrScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    cont.style.display = "block";
+    cont.innerHTML = `
+      <div class="qr-box">
+        <video id="qrScanVideo" autoplay playsinline muted style="width:100%;max-width:300px;border-radius:10px;border:1.5px solid var(--primary);"></video>
+        <div style="font-size:12px;font-weight:700;">📷 ${isAr ? "وجّه الكاميرا نحو كود QR لتسليم المناوبة..." : "Point camera at the shift handoff QR code..."}</div>
+        <button type="button" class="btn btn-sm btn-danger" onclick="ERFlow.stopQrCameraScan(); document.getElementById('shiftQrContainer').style.display='none';">⏹ ${t("btnCancel")}</button>
+      </div>`;
+    const video = document.getElementById("qrScanVideo");
+    video.srcObject = qrScanStream;
+    await video.play();
+
+    const scanLoop = async () => {
+      if (!qrScanStream || !video || video.readyState < 2) {
+        if (qrScanStream) qrScanRaf = requestAnimationFrame(scanLoop);
+        return;
+      }
+      try {
+        const codes = await detector.detect(video);
+        const match = codes.find((c) => c.rawValue && c.rawValue.includes("ERFLOW3:"));
+        if (match) {
+          stopQrCameraScan();
+          cont.style.display = "none";
+          const ta = document.getElementById("transferCodeInput");
+          if (ta) ta.value = match.rawValue;
+          await importShiftTransferFromBox(match.rawValue);
+          return;
+        }
+      } catch {}
+      if (qrScanStream) qrScanRaf = requestAnimationFrame(scanLoop);
+    };
+    qrScanRaf = requestAnimationFrame(scanLoop);
+  } catch {
+    stopQrCameraScan();
+    showToast(isAr ? "⚠️ تعذر فتح الكاميرا — يمكنك مسح QR مباشرة بكاميرا الهاتف العادية" : "⚠️ Camera unavailable — scan directly with your phone's native Camera app");
+  }
+}
+
+// ===================== v4.0 1-TAP CLINICAL SAFETY CHECK =====================
+function openSafetyCheckModal() {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  renderSafetyCheckModal(p);
+  openModal("safetyCheckModal");
+}
+
+function renderSafetyCheckModal(p) {
+  const body = document.getElementById("safetyCheckBody");
+  if (!body || !p) return;
+  const guide = getAllGuides()[p.complaint] || null;
+  const res = runClinicalSafetyCheck(p, guide, lang);
+  const isDe = lang === "de";
+  const isAr = lang === "ar";
+  const pick = (ar, en, de) => (isDe ? de : (isAr ? ar : en));
+
+  const bannerText = res.riskTier === "high"
+    ? pick("🚨 تنبيهات سلامة حرجة تتطلب تدخلاً فورياً!", "🚨 Critical Safety Alerts Requiring Immediate Action!", "🚨 Kritische Sicherheitswarnungen — sofort handeln!")
+    : (res.riskTier === "moderate"
+      ? pick("⚠️ توجد نقاط مراجعة وطلبات أساسية مقترحة قبل إغلاق التقييم.", "⚠️ Clinical review items & essential orders suggested.", "⚠️ Wichtige Prüfpunkte & Basis-Anordnungen empfohlen.")
+      : pick("✅ ممتاز! العلامات الحيوية والتحاليل والطلبات الأساسية مغطاة بشكل جيد.", "✅ Looking solid! Vitals, labs & core orders look well covered.", "✅ Alles Wichtige abgedeckt — Vitalwerte, Labor & Basisanordnungen vollständig."));
+
+  const alertsHtml = res.criticalAlerts.length
+    ? res.criticalAlerts.map((a) => `
+      <div class="safety-item ${a.level === "red" ? "lvl-red" : ""}">
+        <div class="safety-item-title">${escapeHtml(a.title)}</div>
+        <div class="safety-item-detail">${escapeHtml(a.detail)}</div>
+        ${a.suggestedOrder ? `<button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.addSafetyOrder('${escapeAttr(a.suggestedOrder)}')">+ ${pick("إضافة للمهام", "Add to Tasks", "Zu Aufgaben")}: ${escapeHtml(a.suggestedOrder)}</button>` : ""}
+      </div>`).join("")
+    : `<div style="font-size:12.5px;color:var(--green);font-weight:700;padding:6px 0;">✓ ${pick("لا توجد تنبيهات حرجة غير معالجة حالياً.", "No critical physiological/lab alerts triggered.", "Keine kritischen Warnungen ausgelöst.")}</div>`;
+
+  const missingHtml = res.missingOrders.length
+    ? res.missingOrders.map((ord) => `
+      <button type="button" class="order-btn" onclick="ERFlow.addSafetyOrder('${escapeAttr(ord)}')">+ ${escapeHtml(ord)}</button>`).join("")
+    : `<span style="font-size:12px;color:var(--green);font-weight:700;">✓ ${pick("الطلبات الأساسية لهذه الشكوى مغطاة.", "Core complaint orders already covered.", "Alle Basisanordnungen abgedeckt.")}</span>`;
+
+  const ddxHtml = res.cantMissDdx.length
+    ? res.cantMissDdx.map((d) => `<span class="chip purple">${escapeHtml(d)}</span>`).join("")
+    : `<span style="font-size:12px;color:var(--text-muted);">-</span>`;
+
+  const rfHtml = res.uncheckedRedFlags.length
+    ? `<ul style="padding-inline-start:18px;font-size:12.5px;font-weight:600;">${res.uncheckedRedFlags.map((r) => `<li style="margin-bottom:4px;">${escapeHtml(r)}</li>`).join("")}</ul>`
+    : `<span style="font-size:12px;color:var(--green);font-weight:700;">✓ ${pick("تمت مراجعة جميع علامات الخطر.", "All listed red flags reviewed.", "Alle Red Flags geprüft.")}</span>`;
+
+  body.innerHTML = `
+    <div style="font-size:12.5px;color:var(--text-muted);font-weight:700;margin-bottom:8px;">
+      👤 ${escapeHtml(p.bed)} (${escapeHtml(p.sex)}/${escapeHtml(String(p.age || "?"))}) — ${escapeHtml(getGuideLabel(p))}
+    </div>
+    <div class="safety-banner tier-${res.riskTier}">${bannerText}</div>
+
+    <div class="guide-section">
+      <h4>🚨 ${pick("تنبيهات العلامات الحيوية والتحاليل ومؤقتات الجودة", "Vitals, Labs & Golden Time Cross-Check", "Vitalwerte, Labor & Qualitätszeiten")} (${res.criticalAlerts.length})</h4>
+      ${alertsHtml}
+    </div>
+
+    <div class="guide-section">
+      <h4>⚡ ${pick("طلبات أساسية مقترحة لم تُسجل بعد (اضغط للإضافة للمهام)", "Suggested Missing Core Orders (1-Tap Add)", "Fehlende Basisanordnungen (1-Klick)")}</h4>
+      <div class="orders-wrap">${missingHtml}</div>
+    </div>
+
+    <div class="guide-section">
+      <h4>🧩 ${pick("تشخيصات خطيرة يجب عدم تفويتها (Can't-Miss DDx)", "Can't-Miss Differentials (DDx)", "Wichtige Ausschlussdiagnosen (DDx)")}</h4>
+      <div class="chips-row">${ddxHtml}</div>
+    </div>
+
+    <div class="guide-section redflags">
+      <h4>🚩 ${pick("علامات خطر في الدليل لم يُؤشّر عليها بعد", "Unchecked Guide Red Flags", "Noch nicht geprüfte Red Flags")}</h4>
+      ${rfHtml}
+    </div>
+  `;
+}
+
+async function addSafetyOrder(orderText) {
+  await addOrderToTasks(orderText);
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (p) renderSafetyCheckModal(p);
+}
+
+// ===================== v4.0 PATIENT DISCHARGE & RETURN PRECAUTIONS SHEET =====================
+let dischargeLang = "ar";
+
+function openDischargeModal() {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  dischargeLang = lang === "de" ? "de" : (lang === "en" ? "en" : "ar");
+  document.getElementById("dischargePatientTag").textContent = `🛏 ${p.bed} (${p.sex}/${p.age || "?"})`;
+  setDischargeLang(dischargeLang);
+  openModal("dischargeModal");
+}
+
+function setDischargeLang(dLang) {
+  dischargeLang = dLang;
+  document.querySelectorAll("#dischargeLangBar .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.dlang === dLang);
+  });
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  const tpl = getDischargeTemplate(p.complaint);
+  const dx = p.workingDx || getGuideLabelByLang(p, dLang);
+  const rf = tpl.redFlags[dLang] || tpl.redFlags.en;
+  const hc = tpl.homeCare[dLang] || tpl.homeCare.en;
+  const fu = dLang === "de"
+    ? "Hausärztliche / fachärztliche Kontrolle innerhalb von 24–72 Stunden (bei Verschlechterung sofort ZNA)."
+    : (dLang === "ar"
+      ? "مراجعة طبيب الأسرة أو العيادة المختصة خلال 48–72 ساعة، والعودة فوراً للطوارئ عند ظهور أي علامة خطر."
+      : "Follow up with Primary Care / Clinic within 48–72 hours, or return immediately to ER if any warning signs develop.");
+
+  const dir = dLang === "ar" ? "rtl" : "ltr";
+  ["dcDiagnosis", "dcRedFlags", "dcHomeCare", "dcFollowUp"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.dir = dir;
+  });
+  document.getElementById("dcDiagnosis").value = dx;
+  document.getElementById("dcRedFlags").value = rf.join("\n");
+  document.getElementById("dcHomeCare").value = hc;
+  document.getElementById("dcFollowUp").value = fu;
+}
+
+function collectDischargeFormData() {
+  return {
+    diagnosis: (document.getElementById("dcDiagnosis")?.value || "").trim(),
+    redFlags: String(document.getElementById("dcRedFlags")?.value || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+    homeCare: (document.getElementById("dcHomeCare")?.value || "").trim(),
+    followUp: (document.getElementById("dcFollowUp")?.value || "").trim(),
+    outLang: dischargeLang
+  };
+}
+
+function printPatientDischarge() {
+  printDischargeSheet(collectDischargeFormData());
+}
+
+function copyPatientDischarge() {
+  const txt = buildDischargePlainText(collectDischargeFormData());
+  copyText(txt, lang === "de" ? "📋 Entlassungshinweise kopiert!" : (lang === "ar" ? "📋 تم نسخ تعليمات الخروج لإرسالها عبر WhatsApp!" : "📋 Discharge instructions copied for WhatsApp!"));
 }
 
 function toggleSoundAlerts() {
@@ -2701,6 +3059,17 @@ window.ERFlow = {
   copyShiftTransferLink,
   copyShiftTransferCode,
   importShiftTransferFromBox,
+  showShiftQrCode,
+  startQrCameraScan,
+  stopQrCameraScan,
+  toggleGoldenMilestone,
+  addGoldenMilestone,
+  openSafetyCheckModal,
+  addSafetyOrder,
+  openDischargeModal,
+  setDischargeLang,
+  printPatientDischarge,
+  copyPatientDischarge,
   exportShiftReport,
   setShiftReportMode,
   setShiftReportLang,

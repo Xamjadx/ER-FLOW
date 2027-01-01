@@ -124,6 +124,19 @@ function sanitizePatientForFirestore(p, uid, existingCreatedAt = null) {
     }))
   }));
 
+  const VALID_GOLDEN_KEYS = new Set([
+    "ecg_10", "ct_20", "tpa_45", "abx_60", "lactate_30",
+    "epi_5", "dka_fluids_30", "efast_15", "analgesia_30"
+  ]);
+  const goldenTimes = {};
+  if (p.goldenTimes && typeof p.goldenTimes === "object" && !Array.isArray(p.goldenTimes)) {
+    for (const [k, v] of Object.entries(p.goldenTimes)) {
+      if (VALID_GOLDEN_KEYS.has(k) && v != null && Number.isFinite(Number(v)) && Number(v) > 0) {
+        goldenTimes[k] = clampTs(v, now);
+      }
+    }
+  }
+
   return {
     ownerId: uid,
     bed: String(p.bed || "Bed").slice(0, 60) || "Bed",
@@ -144,46 +157,62 @@ function sanitizePatientForFirestore(p, uid, existingCreatedAt = null) {
     vitalsHistory: vitals,
     checkedItems,
     tasks,
-    labs
+    labs,
+    goldenTimes
   };
 }
 
 function sanitizeArchiveForFirestore(a, uid, existingArchivedAt = null) {
   const now = Date.now();
   const validLabStatuses = new Set(["normal", "high", "low", "crit_high", "crit_low"]);
-  const safePatients = (Array.isArray(a.patients) ? a.patients : []).slice(0, 150).map((p) => ({
-    id: String(p.id || "").slice(0, 80),
-    bed: String(p.bed || "").slice(0, 60),
-    age: String(p.age ?? "").slice(0, 12),
-    sex: p.sex === "F" ? "F" : "M",
-    status: ["red", "yellow", "green", "gray"].includes(p.status) ? p.status : "gray",
-    complaint: String(p.complaint || "").slice(0, 80),
-    customComplaint: String(p.customComplaint || "").slice(0, 200),
-    workingDx: String(p.workingDx || "").slice(0, 200),
-    disposition: String(p.disposition || "workup").slice(0, 40),
-    consultTeam: String(p.consultTeam || "none").slice(0, 40),
-    givenMeds: String(p.givenMeds || "").slice(0, 800),
-    contingency: String(p.contingency || "").slice(0, 800),
-    notes: String(p.notes || "").slice(0, 2000),
-    createdAt: clampTs(p.createdAt, now),
-    intervalMin: clampInt(p.intervalMin, 5, 240, 30),
-    vitalsHistory: Array.isArray(p.vitalsHistory) ? p.vitalsHistory.slice(-15) : [],
-    checkedItems: Array.isArray(p.checkedItems) ? p.checkedItems.slice(0, 40) : [],
-    tasks: Array.isArray(p.tasks) ? p.tasks.slice(0, 40) : [],
-    labs: (Array.isArray(p.labs) ? p.labs : []).slice(-10).map((panel, idx) => ({
-      id: String(panel?.id || `lab_${now}_${idx}`).slice(0, 60),
-      ts: clampTs(panel?.ts, now),
-      panelName: String(panel?.panelName || "Lab Panel").slice(0, 80),
-      hasPhoto: !!panel?.hasPhoto,
-      items: (Array.isArray(panel?.items) ? panel.items : []).slice(0, 30).map((it) => ({
-        name: String(it?.name || "Lab").slice(0, 40),
-        value: String(it?.value ?? "").slice(0, 24),
-        unit: String(it?.unit || "").slice(0, 20),
-        refRange: String(it?.refRange || "").slice(0, 32),
-        status: validLabStatuses.has(it?.status) ? it.status : "normal"
-      }))
-    }))
-  }));
+  const validGoldenKeys = new Set([
+    "ecg_10", "ct_20", "tpa_45", "abx_60", "lactate_30",
+    "epi_5", "dka_fluids_30", "efast_15", "analgesia_30"
+  ]);
+  const safePatients = (Array.isArray(a.patients) ? a.patients : []).slice(0, 150).map((p) => {
+    const gt = {};
+    if (p.goldenTimes && typeof p.goldenTimes === "object" && !Array.isArray(p.goldenTimes)) {
+      for (const [k, v] of Object.entries(p.goldenTimes)) {
+        if (validGoldenKeys.has(k) && v != null && Number.isFinite(Number(v)) && Number(v) > 0) {
+          gt[k] = clampTs(v, now);
+        }
+      }
+    }
+    return {
+      id: String(p.id || "").slice(0, 80),
+      bed: String(p.bed || "").slice(0, 60),
+      age: String(p.age ?? "").slice(0, 12),
+      sex: p.sex === "F" ? "F" : "M",
+      status: ["red", "yellow", "green", "gray"].includes(p.status) ? p.status : "gray",
+      complaint: String(p.complaint || "").slice(0, 80),
+      customComplaint: String(p.customComplaint || "").slice(0, 200),
+      workingDx: String(p.workingDx || "").slice(0, 200),
+      disposition: String(p.disposition || "workup").slice(0, 40),
+      consultTeam: String(p.consultTeam || "none").slice(0, 40),
+      givenMeds: String(p.givenMeds || "").slice(0, 800),
+      contingency: String(p.contingency || "").slice(0, 800),
+      notes: String(p.notes || "").slice(0, 2000),
+      createdAt: clampTs(p.createdAt, now),
+      intervalMin: clampInt(p.intervalMin, 5, 240, 30),
+      vitalsHistory: Array.isArray(p.vitalsHistory) ? p.vitalsHistory.slice(-15) : [],
+      checkedItems: Array.isArray(p.checkedItems) ? p.checkedItems.slice(0, 40) : [],
+      tasks: Array.isArray(p.tasks) ? p.tasks.slice(0, 40) : [],
+      labs: (Array.isArray(p.labs) ? p.labs : []).slice(-10).map((panel, idx) => ({
+        id: String(panel?.id || `lab_${now}_${idx}`).slice(0, 60),
+        ts: clampTs(panel?.ts, now),
+        panelName: String(panel?.panelName || "Lab Panel").slice(0, 80),
+        hasPhoto: !!panel?.hasPhoto,
+        items: (Array.isArray(panel?.items) ? panel.items : []).slice(0, 30).map((it) => ({
+          name: String(it?.name || "Lab").slice(0, 40),
+          value: String(it?.value ?? "").slice(0, 24),
+          unit: String(it?.unit || "").slice(0, 20),
+          refRange: String(it?.refRange || "").slice(0, 32),
+          status: validLabStatuses.has(it?.status) ? it.status : "normal"
+        }))
+      })),
+      goldenTimes: gt
+    };
+  });
 
   // Compute counts directly from safePatients so counts sum === patientCount strictly
   const counts = { red: 0, yellow: 0, green: 0, gray: 0 };

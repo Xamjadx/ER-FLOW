@@ -200,8 +200,8 @@ export const I18N = {
     freeTextGuideHint: "هذه حالة بمرض حرّ. يمكنك التوثيق في التبويبات الأخرى أو إنشاء قالب دائم لها من «القوالب».",
     btnEdit: "تعديل",
     btnCalcsTop: "🧮 الحاسبات",
-    btnCalcsToolbar: "🧮 الحاسبات السريرية (12)",
-    calcModalTitle: "🧮 حاسبات الطوارئ السريرية المدمجة (12 حاسبة)",
+    btnCalcsToolbar: "🧮 الحاسبات السريرية (13)",
+    calcModalTitle: "🧮 حاسبات الطوارئ السريرية المدمجة (13 حاسبة)",
     btnCodeBlue: "🚨 Code Blue",
     btnSmartScan: "📷 مسح ذكي",
     btnVoiceTop: "🎙️ إملاء صوتي",
@@ -275,7 +275,14 @@ export const I18N = {
     lockGoogleAccsLbl: "🔒 السماح بالدخول على هذا الجهاز فقط بحسابات Google التي أضفتها أعلاه",
     chartScanTitle: "تصوير ملف المريض للتعبئة التلقائية (AI)",
     btnSnapChart: "📷 تصوير الملف",
-    btnUploadChart: "🖼️ رفع صورة"
+    btnUploadChart: "🖼️ رفع صورة",
+    btnSafetyCheck: "🧠 فحص السلامة",
+    safetyModalTitle: "🧠 مساعد المراجعة السريرية الذكي (Clinical Safety Check)",
+    btnDischargeSheet: "📄 تعليمات الخروج (A4)",
+    dischargeModalTitle: "📄 ورقة تعليمات الخروج وعلامات العودة للطوارئ",
+    btnShowQr: "📱 عرض QR Code",
+    btnScanQr: "📷 مسح QR",
+    tabCalcIvDrips: "💉 التسريب الوريدي (IV Drips)"
   },
   en: {
     appTitle: "ER-Flow Triage",
@@ -434,8 +441,8 @@ export const I18N = {
     freeTextGuideHint: "Free-text custom condition. Document notes & orders in the other tabs, or save a reusable template via 'Templates'.",
     btnEdit: "Edit",
     btnCalcsTop: "🧮 Calculators",
-    btnCalcsToolbar: "🧮 ER Calculators (12)",
-    calcModalTitle: "🧮 Built-in ER Clinical Calculators (12 Tools)",
+    btnCalcsToolbar: "🧮 ER Calculators (13)",
+    calcModalTitle: "🧮 Built-in ER Clinical Calculators (13 Tools)",
     btnCodeBlue: "🚨 Code Blue",
     btnSmartScan: "📷 Smart Scan",
     btnVoiceTop: "🎙️ Voice",
@@ -509,7 +516,14 @@ export const I18N = {
     lockGoogleAccsLbl: "🔒 Only allow sign-in with the Google accounts in my list above",
     chartScanTitle: "Snap Patient File to Auto-Fill (AI)",
     btnSnapChart: "📷 Snap Chart",
-    btnUploadChart: "🖼️ Photo"
+    btnUploadChart: "🖼️ Photo",
+    btnSafetyCheck: "🧠 Safety Check",
+    safetyModalTitle: "🧠 1-Tap Clinical Safety Check",
+    btnDischargeSheet: "📄 Discharge Sheet (A4)",
+    dischargeModalTitle: "📄 Patient Discharge & Return Precautions Sheet",
+    btnShowQr: "📱 Show QR Code",
+    btnScanQr: "📷 Scan QR",
+    tabCalcIvDrips: "💉 IV Drips"
   },
   de: {
     appTitle: "ER-Flow Triage",
@@ -668,8 +682,8 @@ export const I18N = {
     freeTextGuideHint: "Freitext-Fall. Dokumentiere in den anderen Tabs oder speichere eine Vorlage unter «Vorlagen».",
     btnEdit: "Bearbeiten",
     btnCalcsTop: "🧮 Rechner",
-    btnCalcsToolbar: "🧮 Klinische Rechner (12)",
-    calcModalTitle: "🧮 Integrierte Notaufnahme-Rechner (12 Tools)",
+    btnCalcsToolbar: "🧮 Klinische Rechner (13)",
+    calcModalTitle: "🧮 Integrierte Notaufnahme-Rechner (13 Tools)",
     btnCodeBlue: "🚨 Reanimation",
     btnSmartScan: "📷 Smart Scan",
     btnVoiceTop: "🎙️ Diktat",
@@ -742,6 +756,13 @@ export const I18N = {
     lockGoogleAccsLbl: "🔒 Anmeldung auf diesem Gerät nur für meine hinzugefügten Google-Konten erlauben",
     chartScanTitle: "Patientenakte fotografieren & automatisch ausfüllen (AI)",
     btnSnapChart: "📷 Akte scannen",
-    btnUploadChart: "🖼️ Foto"
+    btnUploadChart: "🖼️ Foto",
+    btnSafetyCheck: "🧠 Sicherheits-Check",
+    safetyModalTitle: "🧠 Klinischer Sicherheits-Check (1-Klick)",
+    btnDischargeSheet: "📄 Entlassungsblatt (A4)",
+    dischargeModalTitle: "📄 Patienten-Entlassung & Warnhinweise",
+    btnShowQr: "📱 QR-Code anzeigen",
+    btnScanQr: "📷 QR scannen",
+    tabCalcIvDrips: "💉 Perfusor / IV Drips"
   }
 };

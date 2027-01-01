@@ -1,8 +1,8 @@
-// ER-Flow Triage v3.6 Offline-First Service Worker
+// ER-Flow Triage v4.0 Offline-First Service Worker
 // Uses Network-First for all same-origin app assets so HTML/JS/CSS always stay in sync on updates,
 // while falling back seamlessly to offline cache when hospital Wi-Fi drops.
 
-const CACHE_NAME = "er-flow-v3-8";
+const CACHE_NAME = "er-flow-v4-0";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -22,11 +22,16 @@ const STATIC_ASSETS = [
   "./js/handover.js",
   "./js/code-blue.js",
   "./js/qr-handoff.js",
+  "./js/qrcode-gen.js",
   "./js/bundles.js",
   "./js/smart-intake.js",
   "./js/smart-intake-ui.js",
   "./js/labs.js",
-  "./js/labs-ui.js"
+  "./js/labs-ui.js",
+  "./js/golden-time.js",
+  "./js/iv-drips.js",
+  "./js/discharge.js",
+  "./js/safety-check.js"
 ];
 
 self.addEventListener("install", (event) => {

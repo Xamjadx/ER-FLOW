@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=3.8" />
+  <link rel="stylesheet" href="css/styles.css?v=4.0" />
 </head>
 <body class="mode-simple">
 
@@ -260,7 +260,8 @@
           <h2 id="dTitle">...</h2>
           <small id="dSub" style="color:var(--text-muted);"></small>
         </div>
-        <div style="display:flex;gap:6px;align-items:center;">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-primary" onclick="ERFlow.openSafetyCheckModal()" data-i18n="btnSafetyCheck">🧠 فحص السلامة</button>
           <button class="btn btn-sm btn-purple" onclick="ERFlow.openCalcForCurrentPatient()" data-i18n="btnCalcsTop">🧮 الحاسبات</button>
           <button class="btn btn-sm btn-danger" onclick="ERFlow.deleteCurrentPatient()" data-i18n="btnDelete">🗑 إزالة</button>
           <button class="btn btn-sm" onclick="ERFlow.closeModal('detailModal')">✕</button>
@@ -299,6 +300,7 @@
         <!-- Tab 1: Vitals -->
         <div id="tabVitals" class="tab-pane active">
           <div id="dAlerts" class="chips-row" style="margin-bottom:10px;"></div>
+          <div id="goldenTimeContainer"></div>
 
           <div class="guide-section">
             <h4 data-i18n="secAddVital">➕ تسجيل قراءة جديدة (إعادة تقييم)</h4>
@@ -432,6 +434,7 @@
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-primary" onclick="ERFlow.copyText(document.getElementById('sbarOutput').value, ERFlow.t('toastCopiedHandover'))" data-i18n="btnCopyHandover">📋 نسخ نص التسليم</button>
             <button class="btn" onclick="ERFlow.printCurrentHandover()" data-i18n="btnPrintHandover">🖨️ طباعة / PDF</button>
+            <button class="btn btn-success" onclick="ERFlow.openDischargeModal()" data-i18n="btnDischargeSheet">📄 تعليمات الخروج (A4)</button>
           </div>
         </div>
       </div>
@@ -598,14 +601,17 @@
         </div>
         <textarea id="shiftReportText" class="sbar-box" style="min-height:300px;" readonly></textarea>
 
-        <!-- Instant Shift Transfer (Zero-PHI Link / Code) -->
+        <!-- Instant Shift Transfer (Zero-PHI Link / Code / Visual Offline QR) -->
         <div class="transfer-box">
           <div style="font-size:13px;font-weight:800;margin-bottom:6px;" data-i18n="secShiftTransfer">📲 نقل المناوبة لطبيب آخر (رابط / كود فوري بدون بيانات شخصية)</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <button class="btn btn-sm btn-purple" onclick="ERFlow.showShiftQrCode()" data-i18n="btnShowQr">📱 عرض QR Code</button>
+            <button class="btn btn-sm" onclick="ERFlow.startQrCameraScan()" data-i18n="btnScanQr">📷 مسح QR</button>
             <button class="btn btn-sm btn-primary" onclick="ERFlow.copyShiftTransferLink()" data-i18n="btnCopyTransferLink">🔗 نسخ رابط نقل المناوبة</button>
             <button class="btn btn-sm" onclick="ERFlow.copyShiftTransferCode()" data-i18n="btnCopyTransferCode">📋 نسخ كود النقل</button>
             <button class="btn btn-sm btn-success" onclick="ERFlow.importShiftTransferFromBox()" data-i18n="btnImportTransfer">⬇️ استيراد مناوبة من كود/رابط</button>
           </div>
+          <div id="shiftQrContainer" style="display:none;"></div>
           <textarea id="transferCodeInput" class="transfer-code-ta" placeholder="ERFLOW3:... (الصق هنا كود أو رابط مناوبة مستلمة من زميلك ثم اضغط استيراد)"></textarea>
         </div>
       </div>
@@ -618,11 +624,11 @@
     </div>
   </div>
 
-  <!-- ===================== 8 EMBEDDED ER CALCULATORS MODAL ===================== -->
+  <!-- ===================== 13 EMBEDDED ER CALCULATORS MODAL ===================== -->
   <div id="calcModal" class="modal-backdrop">
     <div class="modal" style="max-width:920px;">
       <div class="modal-header">
-        <h2 data-i18n="calcModalTitle">🧮 حاسبات الطوارئ السريرية المدمجة (8 حاسبات)</h2>
+        <h2 data-i18n="calcModalTitle">🧮 حاسبات الطوارئ السريرية المدمجة (13 حاسبة)</h2>
         <button class="btn btn-sm" onclick="ERFlow.closeModal('calcModal')">✕</button>
       </div>
       <div class="modal-body">
@@ -644,6 +650,7 @@
           <button class="tab-btn" data-ctab="cTabParkland" onclick="ERFlow.calcs.switchCalcTab('cTabParkland', this)">🔥 Parkland</button>
           <button class="tab-btn" data-ctab="cTabPecarn" onclick="ERFlow.calcs.switchCalcTab('cTabPecarn', this)">🧒 PECARN</button>
           <button class="tab-btn" data-ctab="cTabPeds" onclick="ERFlow.calcs.switchCalcTab('cTabPeds', this)" data-i18n="tabCalcPeds">👶 جرعات الأطفال</button>
+          <button class="tab-btn" data-ctab="cTabIvDrips" onclick="ERFlow.calcs.switchCalcTab('cTabIvDrips', this)" data-i18n="tabCalcIvDrips">💉 التسريب الوريدي (IV Drips)</button>
         </div>
 
         <!-- 1. HEART -->
@@ -791,6 +798,39 @@
           <div id="pedsOutputContainer"></div>
           <div class="calc-disclaimer" data-i18n="pedsDisclaimer"></div>
         </div>
+
+        <!-- 13. IV Drip & Vasopressor Titration Calculator -->
+        <div id="cTabIvDrips" class="tab-pane">
+          <div class="guide-section">
+            <h4>💉 IV Drip & Vasopressor Titration (mL / hr)</h4>
+            <div class="form-grid">
+              <div class="field" style="grid-column: span 2;">
+                <label>Critical Care Infusion / الدواء</label>
+                <select id="dripDrugSelect" onchange="ERFlow.calcs.selectIvDrip(this.value)"></select>
+              </div>
+              <div class="field" id="dripWeightField">
+                <label>Weight (kg) / الوزن</label>
+                <input id="dripWeight" type="number" step="1" min="5" max="250" value="70" oninput="ERFlow.calcs.renderIvDrips()" />
+              </div>
+              <div class="field">
+                <label id="dripDoseLabel">Target Dose</label>
+                <input id="dripDose" type="number" step="0.02" min="0.01" oninput="ERFlow.calcs.renderIvDrips()" />
+              </div>
+              <div class="field">
+                <label id="dripAmtLabel">Drug Amount (mg)</label>
+                <input id="dripDrugAmt" type="number" step="1" min="1" oninput="ERFlow.calcs.renderIvDrips()" />
+              </div>
+              <div class="field">
+                <label>Bag / Syringe Volume (mL)</label>
+                <input id="dripVolMl" type="number" step="10" min="10" oninput="ERFlow.calcs.renderIvDrips()" />
+              </div>
+            </div>
+          </div>
+          <div id="ivDripsOutput"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+            <button class="btn btn-sm" onclick="ERFlow.calcs.resetIvDrips()" data-i18n="btnCalcReset">↺ تصفير الحاسبة</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -903,6 +943,58 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js?v=3.8"></script>
+  <!-- ===================== 1-TAP CLINICAL SAFETY CHECK MODAL ===================== -->
+  <div id="safetyCheckModal" class="modal-backdrop">
+    <div class="modal" style="max-width:760px;">
+      <div class="modal-header">
+        <h2 data-i18n="safetyModalTitle">🧠 مساعد المراجعة السريرية الذكي (Clinical Safety Check)</h2>
+        <button class="btn btn-sm" onclick="ERFlow.closeModal('safetyCheckModal')">✕</button>
+      </div>
+      <div class="modal-body" id="safetyCheckBody"></div>
+    </div>
+  </div>
+
+  <!-- ===================== PATIENT DISCHARGE & RETURN PRECAUTIONS MODAL ===================== -->
+  <div id="dischargeModal" class="modal-backdrop">
+    <div class="modal" style="max-width:780px;">
+      <div class="modal-header">
+        <h2 data-i18n="dischargeModalTitle">📄 ورقة تعليمات الخروج وعلامات العودة للطوارئ</h2>
+        <button class="btn btn-sm" onclick="ERFlow.closeModal('dischargeModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <span class="chip blue" id="dischargePatientTag">...</span>
+          <div class="seg-bar" style="margin-bottom:0;" id="dischargeLangBar">
+            <button type="button" class="seg-btn active" data-dlang="ar" onclick="ERFlow.setDischargeLang('ar')">🇸🇦 عربي</button>
+            <button type="button" class="seg-btn" data-dlang="en" onclick="ERFlow.setDischargeLang('en')">🇬🇧 English</button>
+            <button type="button" class="seg-btn" data-dlang="de" onclick="ERFlow.setDischargeLang('de')">🇩🇪 Deutsch</button>
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>🩺 التشخيص / سبب الزيارة (Diagnosis / Visit Reason)</label>
+          <input id="dcDiagnosis" />
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>🚨 علامات الخطر والعودة الفورية للطوارئ (سطر لكل علامة — Red Flags)</label>
+          <textarea id="dcRedFlags" style="min-height:110px;"></textarea>
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>💊 تعليمات العناية المنزلية والأدوية (Home Care & Medications)</label>
+          <textarea id="dcHomeCare" style="min-height:85px;"></textarea>
+        </div>
+        <div class="field">
+          <label>📅 المتابعة الموصى بها (Follow-Up)</label>
+          <input id="dcFollowUp" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" onclick="ERFlow.printPatientDischarge()">🖨️ طباعة ورقة الخروج (A4 / PDF)</button>
+        <button type="button" class="btn btn-success" onclick="ERFlow.copyPatientDischarge()">📋 نسخ لـ WhatsApp</button>
+        <button type="button" class="btn" onclick="ERFlow.closeModal('dischargeModal')" data-i18n="btnClose">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js?v=4.0"></script>
 </body>
 </html>

@@ -296,3 +296,149 @@ export function formatLabFlagArrow(status) {
   if (status === "low") return "↓";
   return "✓";
 }
+
+function parseNumericLabValue(valStr) {
+  const cleaned = normalizeDigits(valStr).replace(/[<>≤≥,]/g, "").trim();
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+// Compute serial lab trends across chronological panels (compares previous vs latest per normalized test name)
+export function computeLabTrends(panels) {
+  if (!Array.isArray(panels) || panels.length < 2) return [];
+  const chronological = [...panels].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  const byTest = new Map();
+
+  for (const pn of chronological) {
+    for (const it of (pn.items || [])) {
+      const val = parseNumericLabValue(it.value);
+      if (val === null) continue;
+      const ref = findLabRef(it.name);
+      const canonical = ref ? ref.code : String(it.name || "").trim();
+      const key = canonical.toLowerCase();
+      if (!byTest.has(key)) byTest.set(key, []);
+      byTest.get(key).push({
+        name: canonical,
+        val,
+        rawValue: it.value,
+        unit: it.unit || ref?.unit || "",
+        status: it.status || "normal",
+        ts: pn.ts || 0
+      });
+    }
+  }
+
+  const trends = [];
+  for (const [key, points] of byTest.entries()) {
+    if (points.length < 2) continue;
+    const prev = points[points.length - 2];
+    const curr = points[points.length - 1];
+    const delta = Math.round((curr.val - prev.val) * 100) / 100;
+    const pctChange = prev.val !== 0 ? Math.round(((curr.val - prev.val) / Math.abs(prev.val)) * 100) : null;
+    const elapsedMin = Math.max(0, Math.round((curr.ts - prev.ts) / 60000));
+    const direction = delta > 0 ? "up" : (delta < 0 ? "down" : "flat");
+
+    let clinicalAlert = null; // { tone: 'red'|'yellow'|'green', ar, en, de }
+
+    if (key.includes("troponin") || key === "hs-troponin") {
+      if (pctChange !== null && pctChange >= 20 && curr.val > 14) {
+        clinicalAlert = {
+          tone: "red",
+          ar: `🚨 ارتفاع ديناميكي في التروبونين (+${pctChange}%) — اشتباه NSTEMI/ACS!`,
+          en: `🚨 Dynamic Troponin rise (+${pctChange}%) — Suspect Acute MI / ACS!`,
+          de: `🚨 Dynamischer Troponin-Anstieg (+${pctChange}%) — V.a. NSTEMI/ACS!`
+        };
+      } else if (pctChange !== null && pctChange <= -20 && curr.val > 14) {
+        clinicalAlert = {
+          tone: "yellow",
+          ar: `📉 هبوط ديناميكي في التروبونين (${pctChange}%)`,
+          en: `📉 Dynamic Troponin fall (${pctChange}%)`,
+          de: `📉 Dynamischer Troponin-Abfall (${pctChange}%)`
+        };
+      }
+    } else if (key === "hb") {
+      const isGL = String(curr.unit).toLowerCase() === "g/l" || prev.val > 40;
+      const dropThresh = isGL ? -10 : -1.0;
+      if (delta <= dropThresh) {
+        clinicalAlert = {
+          tone: "red",
+          ar: `🩸 هبوط حاد في الهيموغلوبين (${delta} ${curr.unit}) — اشتباه نزيف نشط!`,
+          en: `🩸 Acute Hb drop (${delta} ${curr.unit}) — Suspect active bleeding!`,
+          de: `🩸 Akuter Hb-Abfall (${delta} ${curr.unit}) — V.a. aktive Blutung!`
+        };
+      }
+    } else if (key === "lactate") {
+      if (prev.val >= 2.0 && delta < 0) {
+        const clearance = Math.round(((prev.val - curr.val) / prev.val) * 100);
+        clinicalAlert = {
+          tone: clearance >= 20 ? "green" : "yellow",
+          ar: `✅ تصفية اللاكتيت ${clearance}% (تحسّن التروية)`,
+          en: `✅ Lactate clearance ${clearance}% (improving perfusion)`,
+          de: `✅ Laktat-Clearance ${clearance}% (Perfusion gebessert)`
+        };
+      } else if (curr.val >= 2.0 && delta > 0.4) {
+        clinicalAlert = {
+          tone: "red",
+          ar: `🚨 ارتفاع متصاعد في اللاكتيت (+${delta}) — تدهور تروية!`,
+          en: `🚨 Rising Lactate (+${delta}) — Worsening hypoperfusion!`,
+          de: `🚨 Steigendes Laktat (+${delta}) — Zunehmende Hypoperfusion!`
+        };
+      }
+    } else if (key === "k+") {
+      if (delta >= 0.5 && curr.val >= 5.2) {
+        clinicalAlert = {
+          tone: "red",
+          ar: `⚡ صعود سريع للبوتاسيوم (+${delta}) — راقب ECG!`,
+          en: `⚡ Rapid K+ rise (+${delta}) — Monitor ECG!`,
+          de: `⚡ Rascher K+-Anstieg (+${delta}) — EKG überwachen!`
+        };
+      } else if (prev.val >= 5.5 && delta <= -0.5) {
+        clinicalAlert = {
+          tone: "green",
+          ar: `✅ انخفاض البوتاسيوم (${delta}) استجابةً للعلاج`,
+          en: `✅ K+ dropping (${delta}) responding to therapy`,
+          de: `✅ K+ fällt (${delta}) unter Therapie`
+        };
+      }
+    } else if (key === "na+") {
+      if (Math.abs(delta) >= 6) {
+        clinicalAlert = {
+          tone: "red",
+          ar: `⚠️ تغيّر سريع في الصوديوم (${delta > 0 ? "+" : ""}${delta}) — انتبه لحد التصحيح (≤ 8/24h)!`,
+          en: `⚠️ Rapid Na+ shift (${delta > 0 ? "+" : ""}${delta}) — Watch overcorrection limit (≤ 8/24h)!`,
+          de: `⚠️ Rasche Na+-Änderung (${delta > 0 ? "+" : ""}${delta}) — Korrekturlimit beachten!`
+        };
+      }
+    } else if (key === "ph" || key === "hco3-") {
+      if (prev.status !== "normal" && curr.status === "normal") {
+        clinicalAlert = {
+          tone: "green",
+          ar: "✅ عودة التوازن الحمضي للمدى الطبيعي",
+          en: "✅ Acid-base normalized",
+          de: "✅ Säure-Basen-Haushalt normalisiert"
+        };
+      }
+    }
+
+    trends.push({
+      name: curr.name,
+      unit: curr.unit,
+      prevVal: prev.val,
+      currVal: curr.val,
+      prevStatus: prev.status,
+      currStatus: curr.status,
+      delta,
+      pctChange,
+      elapsedMin,
+      direction,
+      count: points.length,
+      clinicalAlert
+    });
+  }
+
+  // Sort critical/alert trends first
+  const priority = (t) => (t.clinicalAlert?.tone === "red" ? 0 : t.clinicalAlert?.tone === "yellow" ? 1 : t.clinicalAlert?.tone === "green" ? 2 : 3);
+  return trends.sort((a, b) => priority(a) - priority(b));
+}
+

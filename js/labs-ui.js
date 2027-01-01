@@ -11,7 +11,8 @@ import {
   evaluateLabStatus,
   parseLabFreeText,
   extractLabsWithGemini,
-  formatLabFlagArrow
+  formatLabFlagArrow,
+  computeLabTrends
 } from "./labs.js";
 import { localDB } from "./db.js";
 
@@ -29,6 +30,14 @@ const SAMPLE_LABS_TEXT = [
   "pH: 7.24 (7.35-7.45)",
   "Lactate: 4.4 mmol/L (0.5-2.0)",
   "hs-Troponin: 12 ng/L (< 14)"
+].join("\n");
+
+const SAMPLE_FOLLOWUP_LABS_TEXT = [
+  "Hb: 7.8 g/dL (12.0-17.5)",
+  "K+: 5.1 mmol/L (3.5-5.1)",
+  "HCO3-: 19 mmol/L (22-28)",
+  "Lactate: 2.1 mmol/L (0.5-2.0)",
+  "hs-Troponin: 88 ng/L (< 14)"
 ].join("\n");
 
 export function createLabsController(ctx) {
@@ -128,6 +137,7 @@ export function createLabsController(ctx) {
       </div>` : "";
 
     const draftHtml = draftPanel ? renderDraftEditor(ar) : "";
+    const trendsHtml = renderLabTrends(panels, ar, isDe());
     const historyHtml = renderSavedPanels(patient, panels, ar);
 
     cont.innerHTML = `
@@ -170,7 +180,10 @@ export function createLabsController(ctx) {
 
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:5px;">
           <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);">${ar ? "أو الصق / اكتب قيم التحاليل نصياً (أوفلاين):" : "Or paste / type lab values (offline):"}</label>
-          <button type="button" class="btn btn-sm" onclick="ERFlow.labs.fillSampleLabs()">🧪 ${ar ? "مثال تحاليل كامل" : "Sample Lab Panel"}</button>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" onclick="ERFlow.labs.fillSampleLabs()">🧪 ${ar ? "مثال تحاليل (0h)" : "Sample Labs (0h)"}</button>
+            <button type="button" class="btn btn-sm" onclick="ERFlow.labs.fillFollowUpSampleLabs()">📈 ${ar ? "مثال متابعة (2h)" : "2h Repeat Sample"}</button>
+          </div>
         </div>
         <textarea id="labFreeTextInput" class="transfer-code-ta" style="min-height:68px;direction:ltr;margin-top:0;margin-bottom:8px;" placeholder="WBC 16.5, Hb 9.4, K+ 6.1, Na+ 132, HCO3 15, Cr 190 umol/L, Lactate 4.2, pH 7.25"></textarea>
 
@@ -183,8 +196,49 @@ export function createLabsController(ctx) {
       </div>
 
       ${draftHtml}
+      ${trendsHtml}
       ${historyHtml}
     `;
+  }
+
+  function renderLabTrends(panels, ar, de) {
+    const trends = computeLabTrends(panels);
+    if (!trends.length) return "";
+    const title = de
+      ? "📈 Labor-Verlauf & Delta-Tracker (Serienkontrolle)"
+      : (ar ? "📈 تتبع تغيّر التحاليل عبر الزمن (Lab Delta / Trend)" : "📈 Serial Lab Delta / Trend Tracker");
+
+    const rows = trends.map((t) => {
+      const sign = t.delta > 0 ? "+" : "";
+      const pct = t.pctChange !== null ? ` (${sign}${t.pctChange}%)` : "";
+      const arrow = t.direction === "up" ? "↗" : (t.direction === "down" ? "↘" : "→");
+      const tone = t.clinicalAlert?.tone || (t.currStatus === "normal" ? "green" : "yellow");
+      const alertText = t.clinicalAlert ? (de ? t.clinicalAlert.de : (ar ? t.clinicalAlert.ar : t.clinicalAlert.en)) : "";
+      const elapsedLbl = t.elapsedMin > 0
+        ? (t.elapsedMin >= 60 ? `${Math.floor(t.elapsedMin / 60)}h ${t.elapsedMin % 60}m` : `${t.elapsedMin}m`)
+        : (ar ? "الآن" : "now");
+
+      return `
+        <div class="lab-trend-item tone-${tone}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong dir="ltr">${esc(t.name)}</strong>
+            <span dir="ltr" style="font-weight:800;font-size:13px;">
+              ${t.prevVal} <span style="opacity:.65;">→</span> ${t.currVal} <small style="font-weight:600;color:var(--text-muted);">${esc(t.unit)}</small>
+            </span>
+            <span class="chip ${tone}" dir="ltr">${arrow} ${sign}${t.delta}${pct} • Δ${elapsedLbl}</span>
+          </div>
+          ${alertText ? `<div class="lab-trend-alert">${esc(alertText)}</div>` : ""}
+        </div>`;
+    }).join("");
+
+    return `
+      <div class="lab-trend-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <h4 style="margin:0;font-size:13.5px;">${title}</h4>
+          <span class="chip blue">${trends.length} ${de ? "Parameter" : (ar ? "مقارنات متسلسلة" : "serial trends")}</span>
+        </div>
+        <div class="lab-trend-list">${rows}</div>
+      </div>`;
   }
 
   function renderDraftEditor(ar) {
@@ -386,18 +440,24 @@ export function createLabsController(ctx) {
   function fillSampleLabs() {
     const ta = document.getElementById("labFreeTextInput");
     if (ta) ta.value = SAMPLE_LABS_TEXT;
-    runOfflineParse();
+    runOfflineParse(isAr() ? "تحاليل أولية (0h)" : "Baseline Labs (0h)");
   }
 
-  function runOfflineParse() {
+  function fillFollowUpSampleLabs() {
+    const ta = document.getElementById("labFreeTextInput");
+    if (ta) ta.value = SAMPLE_FOLLOWUP_LABS_TEXT;
+    runOfflineParse(isAr() ? "تحاليل متابعة (2h Repeat)" : "2h Repeat Labs");
+  }
+
+  function runOfflineParse(defaultName = "") {
     const raw = document.getElementById("labFreeTextInput")?.value || "";
     const items = parseLabFreeText(raw);
     if (!items.length) {
-      setStatus(isAr() ? "⚠️ اكتب أو الصق قيماً مثل: K+ 6.1, Hb 9.2, WBC 16.5 أو اضغط «مثال تحاليل كامل»" : "⚠️ Paste lab values like 'K+ 6.1, Hb 9.2, WBC 16.5' or tap Sample Lab Panel", "error");
+      setStatus(isAr() ? "⚠️ اكتب أو الصق قيماً مثل: K+ 6.1, Hb 9.2, WBC 16.5 أو اضغط «مثال تحاليل (0h)»" : "⚠️ Paste lab values like 'K+ 6.1, Hb 9.2, WBC 16.5' or tap Sample Labs", "error");
       return;
     }
     draftPanel = {
-      panelName: isAr() ? "تحاليل الطوارئ (CBC / BMP / VBG)" : "ER Lab Panel",
+      panelName: defaultName || (isAr() ? "تحاليل الطوارئ (CBC / BMP / VBG)" : "ER Lab Panel"),
       items
     };
     setStatus(isAr() ? `✅ تم استخراج وتصنيف ${items.length} تحليل — راجعها واضغط حفظ وإرفاق.` : `✅ Parsed & flagged ${items.length} labs — review and save.`, "ok");
@@ -641,6 +701,7 @@ export function createLabsController(ctx) {
     handlePhotoSelected,
     clearPendingImage,
     fillSampleLabs,
+    fillFollowUpSampleLabs,
     runOfflineParse,
     runGeminiOcr,
     startManualPanel,
