@@ -1,8 +1,8 @@
-// ER-Flow Triage v5.0 Offline-First Service Worker
+// ER-Flow Triage v5.1 Offline-First Service Worker
 // Uses Network-First for all same-origin app assets so HTML/JS/CSS always stay in sync on updates,
 // while falling back seamlessly to offline cache when hospital Wi-Fi drops.
 
-const CACHE_NAME = "er-flow-v5-0";
+const CACHE_NAME = "er-flow-v5-1";
 const STATIC_ASSETS = [
   "./",
   "./index.html",

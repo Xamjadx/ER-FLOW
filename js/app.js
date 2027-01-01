@@ -5,9 +5,13 @@ import { calcScores, getLatestVitals, getRemainingMinutes, getLosMinutes, format
 import { localDB } from "./db.js";
 import {
   OWNER_ADMIN_EMAIL,
+  SUPPORT_CONTACT,
+  DEFAULT_SUBSCRIPTION_DAYS,
+  MS_PER_DAY,
   normalizeEmail,
   isValidEmailAddress,
   isAdminUser,
+  computeDurationDays,
   initFirebase,
   isFirebaseReady,
   getCurrentUser,
@@ -17,8 +21,10 @@ import {
   signOutUser,
   observeAuth,
   checkUserAccess,
+  ensureDefaultCoAdmins,
   observeAllowedUsers,
   adminSaveAllowedUser,
+  adminRenewAllowedUser,
   adminSetAllowedUserActive,
   adminDeleteAllowedUser,
   mergeLocalToCloud,
@@ -80,6 +86,7 @@ let activeReportTitle = "";
 let syncState = "local"; // local | connected | syncing | offline | error
 let cloudUser = null;
 let isCurrentUserAdmin = false;
+let currentUserExpiresAt = 0;
 let authResolved = false;
 let splashMinElapsed = false;
 let splashDismissed = false;
@@ -2183,6 +2190,16 @@ function renderCloudAuthUI() {
   }
 
   if (cloudUser) {
+    let subBannerHtml = "";
+    if (!isCurrentUserAdmin && currentUserExpiresAt > 0) {
+      const info = formatSubRemaining(currentUserExpiresAt);
+      const waHref = buildRenewalWhatsappHref(cloudUser.email || "", false);
+      subBannerHtml = `
+        <div class="sub-status-banner ${info.daysLeft <= 5 ? "soon" : ""}">
+          <span>⏳ ${escapeHtml(info.label)} (${escapeHtml(formatShortDate(currentUserExpiresAt))})</span>
+          <a href="${escapeAttr(waHref)}" target="_blank" rel="noopener noreferrer" style="margin-inline-start:8px;color:var(--primary);text-decoration:underline;">💬 ${lang === "ar" ? "تجديد عبر واتساب" : "Renew via WhatsApp"}</a>
+        </div>`;
+    }
     area.innerHTML = `
       <div class="auth-user-card">
         <div class="auth-user-info">
@@ -2197,7 +2214,7 @@ function renderCloudAuthUI() {
           <button class="btn btn-sm btn-primary" onclick="ERFlow.forceCloudSync()">${t("btnForceSync")}</button>
           <button class="btn btn-sm btn-danger" onclick="ERFlow.handleSignOut()">🚪 ${t("btnSignOut")}</button>
         </div>
-      </div>`;
+      </div>${subBannerHtml}`;
   } else {
     area.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -2206,7 +2223,57 @@ function renderCloudAuthUI() {
   }
 }
 
-// ===================== v5.0 SPLASH, INVITE-ONLY GATE & ADMIN PANEL =====================
+// ===================== v5.1 SPLASH, INVITE-ONLY GATE, SUBSCRIPTIONS & ADMIN PANEL =====================
+function formatShortDate(ts) {
+  if (!ts) return "";
+  try {
+    return new Date(ts).toLocaleDateString(lang === "ar" ? "ar-SA" : (lang === "de" ? "de-DE" : "en-GB"), {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    });
+  } catch {
+    return new Date(ts).toISOString().slice(0, 10);
+  }
+}
+
+function formatSubRemaining(expiresAt) {
+  const exp = Number(expiresAt || 0);
+  if (!exp) {
+    return { expired: false, unlimited: true, daysLeft: Infinity, tone: "green", label: t("adminUnlimitedBadge") };
+  }
+  const diffMs = exp - Date.now();
+  if (diffMs <= 0) {
+    const overdueDays = Math.max(1, Math.floor(Math.abs(diffMs) / MS_PER_DAY));
+    const label = lang === "de"
+      ? `⏳ Abgelaufen vor ${overdueDays} T.`
+      : (lang === "ar" ? `⏳ منتهي منذ ${overdueDays} يوم` : `⏳ Expired ${overdueDays}d ago`);
+    return { expired: true, unlimited: false, daysLeft: -overdueDays, tone: "red", label };
+  }
+  const daysLeft = Math.max(1, Math.ceil(diffMs / MS_PER_DAY));
+  const tone = daysLeft <= 5 ? "yellow" : "green";
+  const label = lang === "de"
+    ? `${daysLeft <= 5 ? "⚠️" : "✅"} Noch ${daysLeft} Tage`
+    : (lang === "ar" ? `${daysLeft <= 5 ? "⚠️" : "✅"} متبقي ${daysLeft} يوم` : `${daysLeft <= 5 ? "⚠️" : "✅"} ${daysLeft}d left`);
+  return { expired: false, unlimited: false, daysLeft, tone, label };
+}
+
+function buildRenewalWhatsappHref(userEmail, isExpired = true) {
+  const mail = String(userEmail || "").trim();
+  const text = lang === "de"
+    ? (isExpired
+      ? `Hallo Dr. Amgad, mein ER-Flow Triage Abo ist abgelaufen und ich möchte es verlängern. Meine E-Mail: ${mail}`
+      : `Hallo Dr. Amgad, ich möchte meinen ER-Flow Triage Zugang aktivieren/verlängern. Meine E-Mail: ${mail}`)
+    : (lang === "ar"
+      ? (isExpired
+        ? `السلام عليكم د. أمجد، انتهى اشتراكي في تطبيق ER-Flow Triage وأرغب في تجديد الاشتراك.\nبريدي الإلكتروني: ${mail}`
+        : `السلام عليكم د. أمجد، أرغب في تفعيل/تجديد حسابي في تطبيق ER-Flow Triage.\nبريدي الإلكتروني: ${mail}`)
+      : (isExpired
+        ? `Hello Dr. Amgad, my ER-Flow Triage subscription has expired and I would like to renew it. My email: ${mail}`
+        : `Hello Dr. Amgad, I would like to activate/renew my ER-Flow Triage account. My email: ${mail}`));
+  return `https://wa.me/${SUPPORT_CONTACT.whatsappWa}?text=${encodeURIComponent(text)}`;
+}
+
 function setAuthLocked(locked) {
   document.body.classList.toggle("auth-locked", !!locked);
   const showAdmin = !locked && isCurrentUserAdmin;
@@ -2247,18 +2314,28 @@ function clearGateDenied() {
   lastDeniedEmail = "";
   const card = document.getElementById("gateDeniedCard");
   if (card) card.style.display = "none";
+  const expEl = document.getElementById("gateDeniedExpiry");
+  if (expEl) expEl.style.display = "none";
   setGateStatus("");
 }
 
-function showGateDenied(email, reason = "not_invited") {
+function showGateDenied(email, reason = "not_invited", expiresAt = 0) {
   lastDeniedEmail = String(email || "").trim();
   const card = document.getElementById("gateDeniedCard");
   const titleEl = document.getElementById("gateDeniedTitle");
   const emailEl = document.getElementById("gateDeniedEmail");
+  const expEl = document.getElementById("gateDeniedExpiry");
   const descEl = document.getElementById("gateDeniedDesc");
+  const waLink = document.getElementById("gateWhatsappLink");
+  const emailLink = document.getElementById("gateEmailLink");
+  const contactBox = document.getElementById("gateContactBox");
   if (!card) return;
 
-  if (reason === "paused") {
+  const isExpired = reason === "expired";
+  if (isExpired) {
+    if (titleEl) titleEl.textContent = t("gateExpiredTitle");
+    if (descEl) descEl.textContent = t("gateExpiredDesc");
+  } else if (reason === "paused") {
     if (titleEl) titleEl.textContent = t("gatePausedTitle");
     if (descEl) descEl.textContent = t("gatePausedDesc");
   } else if (reason === "offline_unverified") {
@@ -2268,10 +2345,33 @@ function showGateDenied(email, reason = "not_invited") {
     if (titleEl) titleEl.textContent = t("gateDeniedTitle");
     if (descEl) descEl.textContent = t("gateDeniedDesc");
   }
+
   if (emailEl) {
     emailEl.textContent = lastDeniedEmail || "-";
     emailEl.style.display = lastDeniedEmail ? "inline-block" : "none";
   }
+  if (expEl) {
+    if (isExpired && expiresAt > 0) {
+      expEl.textContent = lang === "de"
+        ? `📅 Abgelaufen am: ${formatShortDate(expiresAt)}`
+        : (lang === "ar" ? `📅 انتهى الاشتراك بتاريخ: ${formatShortDate(expiresAt)}` : `📅 Expired on: ${formatShortDate(expiresAt)}`);
+      expEl.style.display = "block";
+    } else {
+      expEl.style.display = "none";
+    }
+  }
+  if (contactBox) {
+    contactBox.style.display = reason === "offline_unverified" ? "none" : "block";
+  }
+  if (waLink) {
+    waLink.href = buildRenewalWhatsappHref(lastDeniedEmail, isExpired);
+  }
+  if (emailLink) {
+    const subj = isExpired ? "ER-Flow Triage Subscription Renewal" : "ER-Flow Triage Access Request";
+    const body = `Email: ${lastDeniedEmail}\nRequest: ${isExpired ? "Renew subscription" : "Activate access"}`;
+    emailLink.href = `mailto:${SUPPORT_CONTACT.email}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+  }
+
   card.style.display = "block";
 }
 
@@ -2294,6 +2394,7 @@ async function wipeLocalAccountState() {
   customTemplates = {};
   selectedPatientId = null;
   activeReportPatients = null;
+  currentUserExpiresAt = 0;
   await localDB.clearAllUserData();
   localStorage.removeItem(ACTIVE_UID_KEY);
   populateComplaintSelects();
@@ -2340,13 +2441,40 @@ function stopAdminListener() {
   adminAllowedUsers = [];
 }
 
+function adminOnRoleChange() {
+  const role = document.getElementById("adminRoleSelect")?.value || "doctor";
+  const box = document.getElementById("adminDurationBox");
+  if (box) box.style.display = role === "admin" ? "none" : "block";
+}
+
+function adminOnUnitChange() {
+  const unit = document.getElementById("adminDurationUnit")?.value || "days";
+  const num = document.getElementById("adminDurationNum");
+  if (num) num.style.display = unit === "unlimited" ? "none" : "inline-block";
+}
+
+function adminSetDurationPreset(num, unit) {
+  const roleSel = document.getElementById("adminRoleSelect");
+  if (roleSel && roleSel.value !== "doctor") {
+    roleSel.value = "doctor";
+    adminOnRoleChange();
+  }
+  const numEl = document.getElementById("adminDurationNum");
+  const unitEl = document.getElementById("adminDurationUnit");
+  if (numEl) numEl.value = String(num);
+  if (unitEl) unitEl.value = unit;
+  adminOnUnitChange();
+}
+
 function openAdminModal() {
   if (!isCurrentUserAdmin) {
-    showToast(lang === "ar" ? "⛔ هذه اللوحة مخصصة للأدمن الرئيسي فقط" : "⛔ Owner Admin access required");
+    showToast(lang === "ar" ? "⛔ هذه اللوحة مخصصة للأدمن فقط" : "⛔ Admin access required");
     return;
   }
   const msg = document.getElementById("adminStatusMsg");
   if (msg) msg.textContent = "";
+  adminOnRoleChange();
+  adminOnUnitChange();
   openModal("adminModal");
   if (!unsubAdminUsers) {
     unsubAdminUsers = observeAllowedUsers(
@@ -2368,8 +2496,19 @@ function renderAdminAllowedUsers() {
   const listEl = document.getElementById("adminAllowedUsersList");
   if (!listEl) return;
 
-  const activeCount = adminAllowedUsers.filter((u) => u.active !== false).length;
-  const pausedCount = adminAllowedUsers.filter((u) => u.active === false).length;
+  const now = Date.now();
+  const currentLower = normalizeEmail(cloudUser?.email || "");
+  let activeCount = 1; // Owner admin
+  let expiredCount = 0;
+  let adminCount = 1; // Owner admin
+
+  adminAllowedUsers.forEach((u) => {
+    const isAdm = u.role === "admin";
+    if (isAdm) adminCount++;
+    const isExp = !isAdm && Number(u.expiresAt || 0) > 0 && now >= Number(u.expiresAt);
+    if (u.active !== false && !isExp) activeCount++;
+    if (isExp) expiredCount++;
+  });
 
   if (statsEl) {
     statsEl.innerHTML = `
@@ -2378,12 +2517,16 @@ function renderAdminAllowedUsers() {
         <div class="admin-stat-lbl">${t("adminStatTotal")}</div>
       </div>
       <div class="admin-stat-box">
-        <div class="admin-stat-val" style="color:var(--green);">${activeCount + 1}</div>
+        <div class="admin-stat-val" style="color:var(--green);">${activeCount}</div>
         <div class="admin-stat-lbl">${t("adminStatActive")}</div>
       </div>
       <div class="admin-stat-box">
-        <div class="admin-stat-val" style="color:var(--yellow);">${pausedCount}</div>
-        <div class="admin-stat-lbl">${t("adminStatPaused")}</div>
+        <div class="admin-stat-val" style="color:var(--red);">${expiredCount}</div>
+        <div class="admin-stat-lbl">${t("adminStatExpired")}</div>
+      </div>
+      <div class="admin-stat-box">
+        <div class="admin-stat-val" style="color:#d97706;">${adminCount}</div>
+        <div class="admin-stat-lbl">${t("adminStatAdmins")}</div>
       </div>`;
   }
 
@@ -2393,7 +2536,9 @@ function renderAdminAllowedUsers() {
         <span class="g-acct-label">${t("adminOwnerBadge")}</span>
         <span class="g-acct-email">${escapeHtml(OWNER_ADMIN_EMAIL)}</span>
       </div>
-      <span class="chip green">${t("adminActiveBadge")}</span>
+      <div style="display:flex;gap:5px;align-items:center;">
+        <span class="chip green">${t("adminUnlimitedBadge")}</span>
+      </div>
     </div>`;
 
   if (!adminAllowedUsers.length) {
@@ -2401,22 +2546,56 @@ function renderAdminAllowedUsers() {
     return;
   }
 
-  const rows = adminAllowedUsers.map((u) => {
+  const rows = adminAllowedUsers.map((u, idx) => {
     const isActive = u.active !== false;
+    const isAdm = u.role === "admin";
     const email = normalizeEmail(u.email || u.id);
     const label = u.label || email.split("@")[0];
-    const dt = u.createdAt ? new Date(u.createdAt).toLocaleDateString(lang === "ar" ? "ar-SA" : (lang === "de" ? "de-DE" : "en-US")) : "";
+    const subInfo = isAdm
+      ? { expired: false, unlimited: true, tone: "green", label: t("adminUnlimitedBadge") }
+      : formatSubRemaining(u.expiresAt || 0);
+    const expDateStr = (!isAdm && Number(u.expiresAt || 0) > 0) ? formatShortDate(u.expiresAt) : "";
+    const rowCls = !isActive
+      ? "admin-row-paused"
+      : (subInfo.expired ? "admin-row-expired" : "active-acct");
+    const isSelf = email === currentLower;
+
+    const statusBadge = !isActive
+      ? `<span class="chip yellow">${t("adminPausedBadge")}</span>`
+      : `<span class="chip ${subInfo.tone}">${escapeHtml(subInfo.label)}</span>`;
+    const roleBadge = isAdm
+      ? `<span class="chip yellow">${t("adminCoAdminBadge")}</span>`
+      : `<span class="chip blue">${t("adminDoctorBadge")}</span>`;
+
+    const renewControlsHtml = !isAdm ? `
+      <button type="button" class="btn btn-sm btn-success" onclick="ERFlow.adminRenewMonthly('${escapeAttr(email)}')">${t("btnRenew31")}</button>
+      <button type="button" class="btn btn-sm" onclick="ERFlow.adminToggleCustomRenew(${idx})">${t("btnCustomDuration")}</button>` : "";
+
+    const inlineRenewBar = !isAdm ? `
+      <div id="adminCustomRenew_${idx}" class="admin-renew-inline" style="display:none;">
+        <input id="adminRenewNum_${idx}" type="number" min="1" max="3650" value="${Number(u.durationDays || 31) || 31}" class="admin-dur-num" style="width:76px;padding:5px 8px;" />
+        <select id="adminRenewUnit_${idx}" class="admin-dur-unit" style="flex:0 1 135px;padding:5px 8px;">
+          <option value="days">${t("adminUnitDays")}</option>
+          <option value="months">${t("adminUnitMonths")}</option>
+          <option value="years">${t("adminUnitYears")}</option>
+          <option value="unlimited">${t("adminUnitUnlimited")}</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.adminApplyCustomRenew('${escapeAttr(email)}', ${idx})">${t("btnApplyDuration")}</button>
+      </div>` : "";
+
     return `
-      <div class="g-acct-row ${isActive ? "active-acct" : "admin-row-paused"}">
+      <div class="g-acct-row ${rowCls}">
         <div class="g-acct-meta">
-          <span class="g-acct-label">${escapeHtml(label)} ${isActive ? `<span class="chip green">${t("adminActiveBadge")}</span>` : `<span class="chip yellow">${t("adminPausedBadge")}</span>`}</span>
-          <span class="g-acct-email">${escapeHtml(email)}${dt ? ` • ${escapeHtml(dt)}` : ""}</span>
+          <span class="g-acct-label">${escapeHtml(label)} ${roleBadge} ${statusBadge}</span>
+          <span class="g-acct-email">${escapeHtml(email)}${expDateStr ? ` • 📅 ${escapeHtml(expDateStr)}` : ""}</span>
         </div>
         <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-          <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.copyAdminInviteMessage('${escapeAttr(email)}','${escapeAttr(label)}')">${t("btnAdminCopyInvite")}</button>
-          <button type="button" class="btn btn-sm" onclick="ERFlow.adminToggleEmailActive('${escapeAttr(email)}', ${!isActive})">${isActive ? t("btnAdminPause") : t("btnAdminEnable")}</button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="ERFlow.adminDeleteEmail('${escapeAttr(email)}')">${t("btnAdminRemove")}</button>
+          ${renewControlsHtml}
+          <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.copyAdminInviteMessage('${escapeAttr(email)}','${escapeAttr(label)}',${Number(u.expiresAt || 0)})">${t("btnAdminCopyInvite")}</button>
+          ${!isSelf ? `<button type="button" class="btn btn-sm" onclick="ERFlow.adminToggleEmailActive('${escapeAttr(email)}', ${!isActive})">${isActive ? t("btnAdminPause") : t("btnAdminEnable")}</button>` : ""}
+          ${!isSelf ? `<button type="button" class="btn btn-sm btn-danger" onclick="ERFlow.adminDeleteEmail('${escapeAttr(email)}')">${t("btnAdminRemove")}</button>` : ""}
         </div>
+        ${inlineRenewBar}
       </div>`;
   }).join("");
 
@@ -2427,10 +2606,18 @@ async function adminAddAllowedEmail() {
   if (!isCurrentUserAdmin) return;
   const emailInp = document.getElementById("adminEmailInput");
   const labelInp = document.getElementById("adminLabelInput");
+  const roleSel = document.getElementById("adminRoleSelect");
+  const durNumInp = document.getElementById("adminDurationNum");
+  const durUnitSel = document.getElementById("adminDurationUnit");
   const msgEl = document.getElementById("adminStatusMsg");
   const btn = document.getElementById("adminAddBtn");
+
   const email = normalizeEmail(emailInp?.value || "");
   const label = String(labelInp?.value || "").trim().slice(0, 100);
+  const role = roleSel?.value === "admin" ? "admin" : "doctor";
+  const unit = durUnitSel?.value || "days";
+  const amount = Number(durNumInp?.value || DEFAULT_SUBSCRIPTION_DAYS);
+  const durationDays = role === "admin" ? 0 : computeDurationDays(amount, unit);
 
   if (!isValidEmailAddress(email)) {
     const err = lang === "de"
@@ -2449,18 +2636,58 @@ async function adminAddAllowedEmail() {
   if (btn) btn.disabled = true;
   if (msgEl) { msgEl.style.color = "var(--primary)"; msgEl.textContent = lang === "ar" ? "⏳ جاري الإضافة..." : "⏳ Saving..."; }
   try {
-    await adminSaveAllowedUser({ email, label, active: true });
+    const saved = await adminSaveAllowedUser({ email, label, role, active: true, durationDays, extendFromExisting: false });
     if (emailInp) emailInp.value = "";
     if (labelInp) labelInp.value = "";
-    const ok = lang === "de"
-      ? `✅ ${email} freigeschaltet!`
-      : (lang === "ar" ? `✅ تمت إضافة وتفعيل (${email}) — يمكنه الدخول الآن بمساحته المستقلة!` : `✅ Authorized ${email} — ready to sign in!`);
+    const expStr = saved.expiresAt > 0 ? ` (${formatShortDate(saved.expiresAt)})` : "";
+    const ok = role === "admin"
+      ? (lang === "ar" ? `👑 تمت إضافة (${email}) كأدمن كامل الصلاحية!` : `👑 Added ${email} as Admin!`)
+      : (lang === "ar" ? `✅ تم تفعيل (${email}) لمدة ${durationDays ? durationDays + " يوم" : "مفتوحة"}${expStr}!` : `✅ Authorized ${email}${expStr}!`);
     if (msgEl) { msgEl.style.color = "var(--green)"; msgEl.textContent = ok; }
     showToast(ok);
   } catch (err) {
     if (msgEl) { msgEl.style.color = "var(--red)"; msgEl.textContent = "❌ " + (err?.message || String(err)); }
   } finally {
     if (btn) btn.disabled = false;
+  }
+}
+
+async function adminRenewMonthly(email) {
+  if (!isCurrentUserAdmin) return;
+  try {
+    const updated = await adminRenewAllowedUser(email, DEFAULT_SUBSCRIPTION_DAYS, { extendFromExisting: true });
+    const dt = formatShortDate(updated.expiresAt);
+    showToast(
+      lang === "de"
+        ? `🔄 +31 Tage verlängert für ${email} (bis ${dt})`
+        : (lang === "ar" ? `🔄 تم تجديد اشتراك (${email}) لمدة 31 يوماً حتى ${dt}!` : `🔄 Renewed ${email} for 31 days (until ${dt})!`)
+    );
+  } catch (err) {
+    showToast("❌ " + (err?.message || String(err)));
+  }
+}
+
+function adminToggleCustomRenew(idx) {
+  const el = document.getElementById(`adminCustomRenew_${idx}`);
+  if (!el) return;
+  el.style.display = el.style.display === "none" ? "flex" : "none";
+}
+
+async function adminApplyCustomRenew(email, idx) {
+  if (!isCurrentUserAdmin) return;
+  const numVal = Number(document.getElementById(`adminRenewNum_${idx}`)?.value || DEFAULT_SUBSCRIPTION_DAYS);
+  const unitVal = document.getElementById(`adminRenewUnit_${idx}`)?.value || "days";
+  const days = computeDurationDays(numVal, unitVal);
+  try {
+    const updated = await adminRenewAllowedUser(email, days, { extendFromExisting: false });
+    const el = document.getElementById(`adminCustomRenew_${idx}`);
+    if (el) el.style.display = "none";
+    const info = updated.expiresAt > 0
+      ? (lang === "ar" ? `✅ تم ضبط اشتراك (${email}) لمدة ${days} يوم (حتى ${formatShortDate(updated.expiresAt)})` : `✅ Updated ${email} for ${days}d (until ${formatShortDate(updated.expiresAt)})`)
+      : (lang === "ar" ? `♾️ تم فتح اشتراك (${email}) بدون تاريخ انتهاء` : `♾️ Set ${email} to unlimited access`);
+    showToast(info);
+  } catch (err) {
+    showToast("❌ " + (err?.message || String(err)));
   }
 }
 
@@ -2492,13 +2719,15 @@ async function adminDeleteEmail(email) {
   }
 }
 
-function copyAdminInviteMessage(email, label) {
+function copyAdminInviteMessage(email, label, expiresAt = 0) {
   const url = "https://er-flow-triage.cloud.run/";
+  const expLineAr = expiresAt > 0 ? `\n📅 ساري حتى تاريخ: ${formatShortDate(expiresAt)}` : "";
+  const expLineEn = expiresAt > 0 ? `\n📅 Valid until: ${formatShortDate(expiresAt)}` : "";
   const txt = lang === "de"
-    ? `Hallo ${label},\nDein Zugang zu ER-Flow Triage (Private Beta) wurde freigeschaltet ✅\n\n🔗 Link: ${url}\n📧 Freigeschaltete Google-E-Mail: ${email}\n\nJedes Konto hat einen 100% eigenen, getrennten Patientenbereich.`
+    ? `Hallo ${label},\nDein Zugang zu ER-Flow Triage wurde freigeschaltet ✅\n\n🔗 Link: ${url}\n📧 Google-E-Mail: ${email}${expLineEn}\n📱 Support/Verlängerung WhatsApp: ${SUPPORT_CONTACT.whatsappDisplay}`
     : (lang === "ar"
-      ? `مرحباً ${label} 👋\nتم تفعيل صلاحية دخولك إلى تطبيق ER-Flow Triage (النسخة التجريبية الخاصة) ✅\n\n🔗 رابط الموقع: ${url}\n📧 سجّل الدخول بحساب Google التالي: ${email}\n\n🔒 ملاحظة: حسابك ومرضاك معزولون 100% ولا يظهرون لأي طبيب آخر.`
-      : `Hello ${label},\nYour access to ER-Flow Triage (Private Clinical Beta) is now active ✅\n\n🔗 App Link: ${url}\n📧 Sign in with Google using: ${email}\n\n🔒 Your patients and shift archives are 100% private and isolated to your account.`);
+      ? `مرحباً ${label} 👋\nتم تفعيل صلاحية دخولك إلى تطبيق ER-Flow Triage ✅\n\n🔗 رابط الموقع: ${url}\n📧 سجّل الدخول بحساب Google التالي: ${email}${expLineAr}\n📱 للتجديد أو الدعم (واتساب): ${SUPPORT_CONTACT.whatsappDisplay}\n\n🔒 ملاحظة: حسابك ومرضاك معزولون 100% ولا يظهرون لأي طبيب آخر.`
+      : `Hello ${label},\nYour access to ER-Flow Triage is now active ✅\n\n🔗 App Link: ${url}\n📧 Sign in with Google using: ${email}${expLineEn}\n📱 Renewal / Support WhatsApp: ${SUPPORT_CONTACT.whatsappDisplay}\n\n🔒 Your patients and shift archives are 100% private and isolated to your account.`);
   copyText(txt, lang === "ar" ? "📋 تم نسخ رسالة الدعوة جاهزة للإرسال عبر WhatsApp!" : "📋 Invitation message copied!");
 }
 
@@ -2545,6 +2774,7 @@ async function handleSignOut() {
   await signOutUser();
   cloudUser = null;
   isCurrentUserAdmin = false;
+  currentUserExpiresAt = 0;
   await wipeLocalAccountState();
   updateSyncBadge("local");
   renderCloudAuthUI();
@@ -3478,18 +3708,19 @@ async function init() {
           "var(--primary)"
         );
 
-        // 1. Server-side invite-only allowlist check (Admin + /allowedUsers/{emailLower})
+        // 1. Server-side invite-only allowlist + subscription expiry check
         const access = await checkUserAccess(user);
         if (!access.allowed) {
           await signOutUser();
           cloudUser = null;
           isCurrentUserAdmin = false;
+          currentUserExpiresAt = 0;
           await wipeLocalAccountState();
           updateSyncBadge("local");
           renderCloudAuthUI();
           setAuthLocked(true);
           setGateStatus("");
-          showGateDenied(user?.email || emailLower, access.reason || "not_invited");
+          showGateDenied(user?.email || emailLower, access.reason || "not_invited", access.expiresAt || 0);
           authResolved = true;
           maybeHideSplash(false);
           return false;
@@ -3501,6 +3732,7 @@ async function init() {
           await signOutUser();
           cloudUser = null;
           isCurrentUserAdmin = false;
+          currentUserExpiresAt = 0;
           await wipeLocalAccountState();
           updateSyncBadge("local");
           renderCloudAuthUI();
@@ -3541,6 +3773,7 @@ async function init() {
 
         cloudUser = user;
         isCurrentUserAdmin = !!access.isAdmin || isAdminUser(user);
+        currentUserExpiresAt = isCurrentUserAdmin ? 0 : Number(access.expiresAt || 0);
         clearGateDenied();
         setAuthLocked(false);
         updateSyncBadge("syncing");
@@ -3552,6 +3785,20 @@ async function init() {
 
         authResolved = true;
         maybeHideSplash(false);
+
+        // Auto-provision Dr. Amgad's additional Admin emails in Firestore when Admin signs in
+        if (isCurrentUserAdmin) {
+          ensureDefaultCoAdmins().catch(() => {});
+        } else if (currentUserExpiresAt > 0) {
+          const rem = formatSubRemaining(currentUserExpiresAt);
+          if (!rem.expired && rem.daysLeft <= 3) {
+            showToast(
+              lang === "ar"
+                ? `⚠️ تنبيه: متبقي ${rem.daysLeft} أيام على انتهاء اشتراكك — تواصل مع المسؤول للتجديد.`
+                : `⚠️ Reminder: ${rem.daysLeft} day(s) left on your subscription.`
+            );
+          }
+        }
 
         if (sameReturningAccount && (patients.length || shiftArchives.length || Object.keys(customTemplates).length)) {
           try {
@@ -3578,6 +3825,7 @@ async function init() {
         const hadUser = !!cloudUser;
         cloudUser = null;
         isCurrentUserAdmin = false;
+        currentUserExpiresAt = 0;
         stopAdminListener();
         if (hadUser) {
           await wipeLocalAccountState();
@@ -3628,15 +3876,17 @@ async function init() {
       onStatus: (st) => updateSyncBadge(st),
       onError: async (err) => {
         updateSyncBadge("error");
-        // If Admin paused/revoked this clinician mid-session, Firestore returns permission-denied
+        // If Admin paused/revoked or subscription expired mid-session, Firestore returns permission-denied
         if (err?.code === "permission-denied" && cloudUser && !isCurrentUserAdmin) {
           const email = cloudUser.email || "";
+          const exp = currentUserExpiresAt;
+          const isExp = exp > 0 && Date.now() >= exp;
           await signOutUser();
           cloudUser = null;
           isCurrentUserAdmin = false;
           await wipeLocalAccountState();
           setAuthLocked(true);
-          showGateDenied(email, "paused");
+          showGateDenied(email, isExp ? "expired" : "paused", exp);
         }
       }
     });
@@ -3648,9 +3898,20 @@ async function init() {
     maybeHideSplash(false);
   }
 
-  // Refresh timers, LOS, and optional overdue alerts every 30s (only when unlocked)
-  setInterval(() => {
+  // Refresh timers, LOS, subscription expiry, and optional overdue alerts every 30s (only when unlocked)
+  setInterval(async () => {
     if (!document.body.classList.contains("auth-locked")) {
+      if (!isCurrentUserAdmin && currentUserExpiresAt > 0 && Date.now() >= currentUserExpiresAt) {
+        const email = cloudUser?.email || "";
+        const exp = currentUserExpiresAt;
+        await signOutUser();
+        cloudUser = null;
+        isCurrentUserAdmin = false;
+        await wipeLocalAccountState();
+        setAuthLocked(true);
+        showGateDenied(email, "expired", exp);
+        return;
+      }
       renderBoard();
       checkOverdueAudioAlerts();
     }
@@ -3666,7 +3927,13 @@ window.ERFlow = {
   retryGateSignIn,
   copyDeniedEmail,
   openAdminModal,
+  adminOnRoleChange,
+  adminOnUnitChange,
+  adminSetDurationPreset,
   adminAddAllowedEmail,
+  adminRenewMonthly,
+  adminToggleCustomRenew,
+  adminApplyCustomRenew,
   adminToggleEmailActive,
   adminDeleteEmail,
   copyAdminInviteMessage,

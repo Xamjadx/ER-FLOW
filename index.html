@@ -54,7 +54,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=5.0" />
+  <link rel="stylesheet" href="css/styles.css?v=5.1" />
 </head>
 <body class="mode-simple auth-locked">
   <noscript>
@@ -133,11 +133,26 @@
 
       <div id="gateStatusMsg" class="gate-status-msg"></div>
 
-      <!-- Access Denied / Paused Feedback Card -->
+      <!-- Access Denied / Paused / Expired Feedback Card -->
       <div id="gateDeniedCard" class="gate-denied-card" style="display:none;" role="alert">
         <div id="gateDeniedTitle" class="gate-denied-title" data-i18n="gateDeniedTitle">⛔ هذا البريد غير مصرّح له بالدخول حالياً</div>
         <div id="gateDeniedEmail" class="gate-denied-email" dir="ltr"></div>
+        <div id="gateDeniedExpiry" class="gate-denied-expiry" style="display:none;"></div>
         <div id="gateDeniedDesc" class="gate-denied-desc" data-i18n="gateDeniedDesc">التطبيق في مرحلة التجربة الخاصة بدعوة من الأدمن فقط. أرسل بريدك للأدمن لإضافته وتفعيله فوراً.</div>
+
+        <!-- Admin Renewal & Activation Contact Box -->
+        <div id="gateContactBox" class="gate-contact-box">
+          <div class="gate-contact-hdr" data-i18n="gateContactHeader">📞 تواصل مع المسؤول للتفعيل أو التجديد:</div>
+          <div class="gate-contact-lines">
+            <div class="gate-contact-line" dir="ltr">📱 WhatsApp: <b>+249962769660</b></div>
+            <div class="gate-contact-line" dir="ltr">📧 Email: <b>dr.amgad.daffallah@gmail.com</b></div>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:8px;">
+            <a id="gateWhatsappLink" class="btn btn-sm btn-whatsapp" href="https://wa.me/249962769660" target="_blank" rel="noopener noreferrer" data-i18n="gateWhatsappBtn">💬 تواصل عبر واتساب الآن</a>
+            <a id="gateEmailLink" class="btn btn-sm" href="mailto:dr.amgad.daffallah@gmail.com" data-i18n="gateEmailBtn">📧 مراسلة البريد الإلكتروني</a>
+          </div>
+        </div>
+
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px;">
           <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.retryGateSignIn()" data-i18n="btnTryAnotherEmail">🔄 تجربة حساب Google آخر</button>
           <button type="button" class="btn btn-sm" onclick="ERFlow.copyDeniedEmail()" data-i18n="btnCopyMyEmail">📋 نسخ بريدي لإرساله للأدمن</button>
@@ -1153,9 +1168,9 @@
     </div>
   </div>
 
-  <!-- ===================== v5.0 ADMIN WHITELIST MANAGEMENT MODAL ===================== -->
+  <!-- ===================== v5.1 ADMIN WHITELIST & SUBSCRIPTION MANAGEMENT MODAL ===================== -->
   <div id="adminModal" class="modal-backdrop">
-    <div class="modal" style="max-width:760px;">
+    <div class="modal" style="max-width:820px;">
       <div class="modal-header">
         <h2 data-i18n="adminModalTitle">👑 لوحة الأدمن — إدارة الأطباء المصرّح لهم بالدخول</h2>
         <button class="btn btn-sm" onclick="ERFlow.closeModal('adminModal')">✕</button>
@@ -1178,8 +1193,36 @@
               <label for="adminLabelInput" data-i18n="adminLblName">اسم الطبيب / القسم (اختياري)</label>
               <input id="adminLabelInput" placeholder="مثال: د. أحمد — طوارئ الباطنة" onkeydown="if(event.key==='Enter') ERFlow.adminAddAllowedEmail()" />
             </div>
+            <div class="field">
+              <label for="adminRoleSelect" data-i18n="adminLblRole">الصلاحية (الدور)</label>
+              <select id="adminRoleSelect" onchange="ERFlow.adminOnRoleChange()">
+                <option value="doctor" data-i18n="adminRoleDoctor">🩺 طبيب (باشتراك زمني)</option>
+                <option value="admin" data-i18n="adminRoleAdmin">👑 أدمن (صلاحية كاملة ومفتوحة)</option>
+              </select>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+
+          <div id="adminDurationBox" class="admin-duration-box">
+            <label class="gate-input-lbl" for="adminDurationNum" data-i18n="adminLblDuration">مدة الاشتراك (أيام / أشهر / سنوات)</label>
+            <div class="admin-duration-row">
+              <input id="adminDurationNum" type="number" min="1" max="3650" value="31" class="admin-dur-num" />
+              <select id="adminDurationUnit" class="admin-dur-unit" onchange="ERFlow.adminOnUnitChange()">
+                <option value="days" data-i18n="adminUnitDays">أيام (Days)</option>
+                <option value="months" data-i18n="adminUnitMonths">أشهر (×31 يوم)</option>
+                <option value="years" data-i18n="adminUnitYears">سنوات (×365 يوم)</option>
+                <option value="unlimited" data-i18n="adminUnitUnlimited">♾️ مفتوح (بدون انتهاء)</option>
+              </select>
+            </div>
+            <div class="admin-preset-chips">
+              <button type="button" class="btn btn-sm" onclick="ERFlow.adminSetDurationPreset(31, 'days')">📅 31 يوم (شهري)</button>
+              <button type="button" class="btn btn-sm" onclick="ERFlow.adminSetDurationPreset(3, 'months')">📅 3 أشهر</button>
+              <button type="button" class="btn btn-sm" onclick="ERFlow.adminSetDurationPreset(6, 'months')">📅 6 أشهر</button>
+              <button type="button" class="btn btn-sm" onclick="ERFlow.adminSetDurationPreset(1, 'years')">📆 1 سنة</button>
+              <button type="button" class="btn btn-sm" onclick="ERFlow.adminSetDurationPreset(2, 'years')">📆 2 سنة</button>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
             <button type="button" id="adminAddBtn" class="btn btn-primary btn-sm" onclick="ERFlow.adminAddAllowedEmail()" data-i18n="btnAdminAddEmail">➕ إضافة وتفعيل الدخول</button>
             <span id="adminStatusMsg" style="font-size:12.5px;font-weight:700;"></span>
           </div>
@@ -1201,6 +1244,6 @@
     <div id="qrFullscreenBody" style="display:flex;flex-direction:column;align-items:center;gap:12px;max-width:460px;width:100%;"></div>
   </div>
 
-  <script type="module" src="js/app.js?v=5.0"></script>
+  <script type="module" src="js/app.js?v=5.1"></script>
 </body>
 </html>

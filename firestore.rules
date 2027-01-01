@@ -1,9 +1,12 @@
 rules_version = '2';
 
-// Assumed Data Model (Zero-PHI Emergency Room Workflow App — ER-Flow Triage v5.0 Invite-Only):
+// Assumed Data Model (Zero-PHI Emergency Room Workflow App — ER-Flow Triage v5.1 Multi-Admin & Subscriptions):
 // 1. Collection allowedUsers/{emailId}:
 //    email (string, == emailId, lowercase, valid email, 5..160, immutable),
-//    label (string, 0..100), active (bool),
+//    label (string, 0..100), role ('doctor'|'admin'), active (bool),
+//    expiresAt (int, 0 = unlimited OR 1..4102444800000 epoch ms),
+//    durationDays (int, 0..36500),
+//    renewedAt (int, 1..4102444800000),
 //    addedBy (string, == admin uid on create, 1..128, immutable),
 //    createdAt (int, 1..4102444800000, immutable),
 //    updatedAt (int, >= createdAt, <= 4102444800000)
@@ -29,14 +32,16 @@ rules_version = '2';
 //    ownerId (string, == userId, immutable, 1..128), uiMode ('simple'|'pro'), lang ('ar'|'en'|'de'),
 //    theme ('light'|'dark'), viewType ('cards'|'table'), updatedAt (int, 1..4102444800000)
 //
-// Access Matrix (Invite-Only Clinical Access + Strict Per-User Path Isolation):
-// - isAdmin(): single bootstrapped verified owner email ('amjad.pro.use@gmail.com').
-// - isAllowedUser(): isAdmin() OR (verified email with active == true doc in allowedUsers/{email}).
+// Access Matrix (Explicitly Requested Multi-Admin + Timed Subscription Enforcement + Strict Per-User Isolation):
+// - isBootstrapAdmin(): single bootstrapped verified owner email ('amjad.pro.use@gmail.com').
+// - isAdmin(): isBootstrapAdmin() OR verified user with active == true && role == 'admin' in allowedUsers/{email}.
+// - isAllowedUser(): isAdmin() OR verified user with active == true AND (expiresAt == 0 OR expiresAt > request.time.toMillis()) in allowedUsers/{email}.
 // - allowedUsers/{emailId}:
 //   get: isAdmin() || (isVerifiedUser() && userEmailLower() == emailId);
-//   list/delete: isAdmin();
-//   create: isAdmin() && addedBy == request.auth.uid && isValidAllowedUser;
-//   update: isAdmin() && immutable ['email', 'addedBy', 'createdAt'] && isValidAllowedUser.
+//   list: isAdmin();
+//   create: isAdmin() && emailId != 'amjad.pro.use@gmail.com' && addedBy == request.auth.uid && isValidAllowedUser;
+//   update: isAdmin() && emailId != 'amjad.pro.use@gmail.com' && immutable ['email', 'addedBy', 'createdAt'] && isValidAllowedUser;
+//   delete: isAdmin() && emailId != 'amjad.pro.use@gmail.com' && emailId != userEmailLower().
 // - users/{userId}: denied (no user profile doc needed).
 // - users/{userId}/patients/{patientId}: get/list/delete: isAllowedOwner(userId);
 //   create: isAllowedOwner(userId) && ownerId == userId && isValidPatient;
@@ -60,6 +65,8 @@ service cloud.firestore {
 
     function isVerifiedUser() {
       return isAuthenticated()
+        && ('email' in request.auth.token)
+        && ('email_verified' in request.auth.token)
         && request.auth.token.email is string
         && request.auth.token.email.size() >= 5
         && request.auth.token.email.size() <= 160
@@ -70,16 +77,34 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
-    function isAdmin() {
+    function allowlistDocExists() {
+      return exists(/databases/$(database)/documents/allowedUsers/$(userEmailLower()));
+    }
+
+    function allowlistDocData() {
+      return get(/databases/$(database)/documents/allowedUsers/$(userEmailLower())).data;
+    }
+
+    function isBootstrapAdmin() {
       return isVerifiedUser()
         && userEmailLower() == 'amjad.pro.use@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser()
+          && allowlistDocExists()
+          && allowlistDocData().get('active', false) == true
+          && allowlistDocData().get('role', 'doctor') == 'admin');
     }
 
     function isAllowedUser() {
       return isAdmin()
         || (isVerifiedUser()
-          && exists(/databases/$(database)/documents/allowedUsers/$(userEmailLower()))
-          && get(/databases/$(database)/documents/allowedUsers/$(userEmailLower())).data.active == true);
+          && allowlistDocExists()
+          && allowlistDocData().get('active', false) == true
+          && (allowlistDocData().get('expiresAt', 0) == 0
+            || allowlistDocData().get('expiresAt', 0) > request.time.toMillis()));
     }
 
     function isOwner(userId) {
@@ -115,13 +140,23 @@ service cloud.firestore {
     }
 
     function isValidAllowedUser(data, emailId) {
-      return data.keys().hasAll(['email', 'label', 'active', 'addedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'label', 'active', 'addedBy', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll([
+          'email', 'label', 'role', 'active', 'expiresAt', 'durationDays', 'renewedAt',
+          'addedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'label', 'role', 'active', 'expiresAt', 'durationDays', 'renewedAt',
+          'addedBy', 'createdAt', 'updatedAt'
+        ])
         && isValidEmail(emailId)
         && isValidEmail(data.email)
         && data.email == emailId
         && isValidString(data.label, 0, 100)
+        && data.role in ['doctor', 'admin']
         && data.active is bool
+        && isValidInt(data.expiresAt, 0, 4102444800000)
+        && isValidInt(data.durationDays, 0, 36500)
+        && isValidEpochMs(data.renewedAt)
         && isValidString(data.addedBy, 1, 128)
         && isValidEpochMs(data.createdAt)
         && isValidEpochMs(data.updatedAt)
@@ -252,12 +287,16 @@ service cloud.firestore {
       allow get: if isAdmin() || (isVerifiedUser() && userEmailLower() == emailId);
       allow list: if isAdmin();
       allow create: if isAdmin()
+        && emailId != 'amjad.pro.use@gmail.com'
         && isValidAllowedUser(request.resource.data, emailId)
         && request.resource.data.addedBy == request.auth.uid;
       allow update: if isAdmin()
+        && emailId != 'amjad.pro.use@gmail.com'
         && areImmutableFieldsUnchanged(['email', 'addedBy', 'createdAt'])
         && isValidAllowedUser(request.resource.data, emailId);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin()
+        && emailId != 'amjad.pro.use@gmail.com'
+        && emailId != userEmailLower();
     }
 
     match /users/{userId} {

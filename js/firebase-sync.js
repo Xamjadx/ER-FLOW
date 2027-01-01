@@ -35,6 +35,19 @@ export const OperationType = {
 };
 
 export const OWNER_ADMIN_EMAIL = "amjad.pro.use@gmail.com";
+export const DEFAULT_CO_ADMINS = [
+  { email: "dr.amgad.daffallah@gmail.com", label: "د. أمجد — Admin" },
+  { email: "amj.gxg@gmail.com", label: "د. أمجد (AMJ.GXG) — Admin" },
+  { email: "amjaddaf2@gmail.com", label: "د. أمجد (AMJADDAF2) — Admin" }
+];
+export const SUPPORT_CONTACT = {
+  email: "dr.amgad.daffallah@gmail.com",
+  whatsappDisplay: "+249962769660",
+  whatsappWa: "249962769660"
+};
+export const DEFAULT_SUBSCRIPTION_DAYS = 31;
+export const MS_PER_DAY = 86400000;
+
 const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 const MAX_TS = 4102444800000; // 2100-01-01T00:00:00Z
 
@@ -43,6 +56,7 @@ let auth = null;
 let db = null;
 let firebaseReady = false;
 let unsubscribers = [];
+let sessionIsAdmin = false;
 
 export function normalizeEmail(email) {
   return String(email || "").trim().toLowerCase();
@@ -53,8 +67,20 @@ export function isValidEmailAddress(email) {
   return e.length >= 5 && e.length <= 160 && EMAIL_RE.test(e);
 }
 
-export function isAdminUser(user) {
+export function isBootstrapAdminUser(user) {
   return !!(user && user.emailVerified === true && normalizeEmail(user.email) === OWNER_ADMIN_EMAIL);
+}
+
+export function isAdminUser(user) {
+  return isBootstrapAdminUser(user) || (!!user && user.emailVerified === true && sessionIsAdmin);
+}
+
+export function computeDurationDays(amount, unit = "days") {
+  if (unit === "unlimited") return 0;
+  const n = Math.max(1, Math.round(Number(amount) || 0));
+  if (unit === "years") return Math.min(36500, n * 365);
+  if (unit === "months") return Math.min(36500, n * DEFAULT_SUBSCRIPTION_DAYS);
+  return Math.min(36500, n);
 }
 
 function clampInt(val, min, max, fallback) {
@@ -602,46 +628,102 @@ export async function cloudSaveSettings(prefs) {
   }
 }
 
-// ===================== v5.0 INVITE-ONLY ALLOWLIST & ADMIN MANAGEMENT =====================
+// ===================== v5.1 INVITE-ONLY ALLOWLIST, MULTI-ADMIN & SUBSCRIPTIONS =====================
+function evaluateAllowlistRecord(data, offline = false) {
+  if (!data) {
+    sessionIsAdmin = false;
+    return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "not_invited" };
+  }
+  if (data.active !== true) {
+    sessionIsAdmin = false;
+    return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "paused", record: data };
+  }
+  const role = data.role === "admin" ? "admin" : "doctor";
+  if (role === "admin") {
+    sessionIsAdmin = true;
+    return { allowed: true, isAdmin: true, isBootstrapAdmin: false, reason: "co_admin", record: data, expiresAt: 0, offline };
+  }
+  const expiresAt = Number(data.expiresAt || 0);
+  if (expiresAt > 0 && Date.now() >= expiresAt) {
+    sessionIsAdmin = false;
+    return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "expired", record: data, expiresAt, offline };
+  }
+  sessionIsAdmin = false;
+  return { allowed: true, isAdmin: false, isBootstrapAdmin: false, reason: offline ? "invited_cached" : "invited", record: data, expiresAt, offline };
+}
+
 export async function checkUserAccess(user) {
+  sessionIsAdmin = false;
   if (!user || !user.email) {
-    return { allowed: false, isAdmin: false, reason: "no_user" };
+    return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "no_user" };
   }
   if (user.emailVerified !== true) {
-    return { allowed: false, isAdmin: false, reason: "unverified" };
+    return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "unverified" };
   }
   const emailLower = normalizeEmail(user.email);
   if (emailLower === OWNER_ADMIN_EMAIL) {
-    return { allowed: true, isAdmin: true, reason: "owner_admin", offline: false };
+    sessionIsAdmin = true;
+    return { allowed: true, isAdmin: true, isBootstrapAdmin: true, reason: "owner_admin", expiresAt: 0, offline: false };
   }
   if (!db) {
-    return { allowed: false, isAdmin: false, reason: "offline_unverified" };
+    return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "offline_unverified" };
   }
 
   const ref = doc(db, "allowedUsers", emailLower);
   try {
     const snap = await getDocFromServer(ref);
     if (!snap.exists()) {
-      return { allowed: false, isAdmin: false, reason: "not_invited" };
+      return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "not_invited" };
     }
-    const data = snap.data();
-    if (data.active !== true) {
-      return { allowed: false, isAdmin: false, reason: "paused", record: data };
-    }
-    return { allowed: true, isAdmin: false, reason: "invited", record: data, offline: false };
+    return evaluateAllowlistRecord(snap.data(), false);
   } catch (err) {
     const msg = String(err?.message || "").toLowerCase();
     const isOffline = !navigator.onLine || msg.includes("offline") || err?.code === "unavailable";
     if (isOffline) {
       try {
         const cached = await getDoc(ref);
-        if (cached.exists() && cached.data()?.active === true) {
-          return { allowed: true, isAdmin: false, reason: "invited_cached", record: cached.data(), offline: true };
+        if (cached.exists()) {
+          return evaluateAllowlistRecord(cached.data(), true);
         }
       } catch {}
-      return { allowed: false, isAdmin: false, reason: "offline_unverified" };
+      return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "offline_unverified" };
     }
-    return { allowed: false, isAdmin: false, reason: "error", error: err?.message || String(err) };
+    return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "error", error: err?.message || String(err) };
+  }
+}
+
+export async function ensureDefaultCoAdmins() {
+  const user = auth?.currentUser;
+  if (!isAdminUser(user) || !db) return;
+  for (const adminDef of DEFAULT_CO_ADMINS) {
+    const emailLower = normalizeEmail(adminDef.email);
+    if (!isValidEmailAddress(emailLower) || emailLower === OWNER_ADMIN_EMAIL) continue;
+    const ref = doc(db, "allowedUsers", emailLower);
+    try {
+      let snap = null;
+      try { snap = await getDocFromServer(ref); } catch { snap = await getDoc(ref); }
+      const existing = snap?.exists() ? snap.data() : null;
+      // Only seed or upgrade if missing or not yet marked as active admin
+      if (!existing || existing.role !== "admin" || existing.active !== true) {
+        const now = Date.now();
+        const createdAt = existing ? clampTs(existing.createdAt, now) : clampTs(now, now);
+        const updatedAt = Math.max(createdAt, clampTs(now, now));
+        await setDoc(ref, {
+          email: emailLower,
+          label: String(existing?.label || adminDef.label).trim().slice(0, 100),
+          role: "admin",
+          active: true,
+          expiresAt: 0,
+          durationDays: 0,
+          renewedAt: clampTs(now, now),
+          addedBy: existing?.addedBy ? String(existing.addedBy).slice(0, 128) : user.uid,
+          createdAt,
+          updatedAt
+        });
+      }
+    } catch (err) {
+      console.warn("Co-admin bootstrap skip:", emailLower, err?.message || err);
+    }
   }
 }
 
@@ -666,7 +748,12 @@ export function observeAllowedUsers(onSnap, onErr) {
     (snap) => {
       const items = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        .sort((a, b) => {
+          const aAdmin = a.role === "admin" ? 1 : 0;
+          const bAdmin = b.role === "admin" ? 1 : 0;
+          if (aAdmin !== bAdmin) return bAdmin - aAdmin;
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
       onSnap?.(items);
     },
     (err) => {
@@ -676,13 +763,25 @@ export function observeAllowedUsers(onSnap, onErr) {
   );
 }
 
-export async function adminSaveAllowedUser({ email, label = "", active = true }) {
+export async function adminSaveAllowedUser({
+  email,
+  label = "",
+  role = "doctor",
+  active = true,
+  durationDays = DEFAULT_SUBSCRIPTION_DAYS,
+  extendFromExisting = false
+}) {
   const user = auth?.currentUser;
   if (!isAdminUser(user) || !db) throw new Error("Admin access required");
   const emailLower = normalizeEmail(email);
   if (!isValidEmailAddress(emailLower)) {
     throw new Error("Invalid email format");
   }
+  if (emailLower === OWNER_ADMIN_EMAIL) {
+    throw new Error("Owner admin is managed automatically");
+  }
+  const safeRole = role === "admin" ? "admin" : "doctor";
+  const safeDays = safeRole === "admin" ? 0 : clampInt(durationDays, 0, 36500, DEFAULT_SUBSCRIPTION_DAYS);
   const ref = doc(db, "allowedUsers", emailLower);
   const now = Date.now();
   try {
@@ -696,10 +795,20 @@ export async function adminSaveAllowedUser({ email, label = "", active = true })
     }
     const createdAt = existing ? clampTs(existing.createdAt, now) : clampTs(now, now);
     const updatedAt = Math.max(createdAt, clampTs(now, now));
+    let expiresAt = 0;
+    if (safeRole === "doctor" && safeDays > 0) {
+      const existingExp = Number(existing?.expiresAt || 0);
+      const baseTs = (extendFromExisting && existingExp > now) ? existingExp : now;
+      expiresAt = clampTs(baseTs + safeDays * MS_PER_DAY, now + DEFAULT_SUBSCRIPTION_DAYS * MS_PER_DAY);
+    }
     const payload = {
       email: emailLower,
       label: String(label || existing?.label || "").trim().slice(0, 100),
+      role: safeRole,
       active: active !== false,
+      expiresAt,
+      durationDays: safeDays,
+      renewedAt: clampTs(now, now),
       addedBy: existing?.addedBy ? String(existing.addedBy).slice(0, 128) : user.uid,
       createdAt,
       updatedAt
@@ -708,6 +817,47 @@ export async function adminSaveAllowedUser({ email, label = "", active = true })
     return payload;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `allowedUsers/${emailLower}`);
+  }
+}
+
+export async function adminRenewAllowedUser(email, durationDays = DEFAULT_SUBSCRIPTION_DAYS, { extendFromExisting = true } = {}) {
+  const user = auth?.currentUser;
+  if (!isAdminUser(user) || !db) throw new Error("Admin access required");
+  const emailLower = normalizeEmail(email);
+  if (!isValidEmailAddress(emailLower)) throw new Error("Invalid email format");
+  const ref = doc(db, "allowedUsers", emailLower);
+  try {
+    let snap = null;
+    try { snap = await getDocFromServer(ref); } catch { snap = await getDoc(ref); }
+    if (!snap?.exists()) throw new Error("User record not found");
+    const existing = snap.data();
+    const now = Date.now();
+    const createdAt = clampTs(existing.createdAt, now);
+    const updatedAt = Math.max(createdAt, clampTs(now, now));
+    const safeRole = existing.role === "admin" ? "admin" : "doctor";
+    const safeDays = safeRole === "admin" ? 0 : clampInt(durationDays, 0, 36500, DEFAULT_SUBSCRIPTION_DAYS);
+    let expiresAt = 0;
+    if (safeRole === "doctor" && safeDays > 0) {
+      const existingExp = Number(existing.expiresAt || 0);
+      const baseTs = (extendFromExisting && existingExp > now) ? existingExp : now;
+      expiresAt = clampTs(baseTs + safeDays * MS_PER_DAY, now + DEFAULT_SUBSCRIPTION_DAYS * MS_PER_DAY);
+    }
+    const payload = {
+      email: emailLower,
+      label: String(existing.label || "").slice(0, 100),
+      role: safeRole,
+      active: true,
+      expiresAt,
+      durationDays: safeDays,
+      renewedAt: clampTs(now, now),
+      addedBy: String(existing.addedBy || user.uid).slice(0, 128),
+      createdAt,
+      updatedAt
+    };
+    await setDoc(ref, payload);
+    return payload;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `allowedUsers/${emailLower}`);
   }
 }
 
@@ -723,10 +873,17 @@ export async function adminSetAllowedUserActive(email, active) {
     const existing = snap.data();
     const now = Date.now();
     const createdAt = clampTs(existing.createdAt, now);
+    const safeRole = existing.role === "admin" ? "admin" : "doctor";
+    const existingExp = clampInt(existing.expiresAt ?? 0, 0, MAX_TS, 0);
+    const existingDays = clampInt(existing.durationDays ?? (existingExp > 0 ? DEFAULT_SUBSCRIPTION_DAYS : 0), 0, 36500, DEFAULT_SUBSCRIPTION_DAYS);
     const payload = {
       email: emailLower,
       label: String(existing.label || "").slice(0, 100),
+      role: safeRole,
       active: !!active,
+      expiresAt: safeRole === "admin" ? 0 : existingExp,
+      durationDays: safeRole === "admin" ? 0 : existingDays,
+      renewedAt: clampTs(existing.renewedAt || createdAt, now),
       addedBy: String(existing.addedBy || user.uid).slice(0, 128),
       createdAt,
       updatedAt: Math.max(createdAt, clampTs(now, now))
@@ -743,6 +900,9 @@ export async function adminDeleteAllowedUser(email) {
   if (!isAdminUser(user) || !db) throw new Error("Admin access required");
   const emailLower = normalizeEmail(email);
   if (!isValidEmailAddress(emailLower)) throw new Error("Invalid email format");
+  if (emailLower === OWNER_ADMIN_EMAIL || emailLower === normalizeEmail(user.email)) {
+    throw new Error("Cannot delete owner admin or your own active admin account");
+  }
   try {
     await deleteDoc(doc(db, "allowedUsers", emailLower));
   } catch (err) {

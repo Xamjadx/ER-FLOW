@@ -78,18 +78,22 @@
       "required": ["ownerId", "uiMode", "lang", "theme", "viewType", "updatedAt"]
     },
     "AllowedUser": {
-      "title": "Authorized Clinician Email",
-      "description": "Invite-only whitelist record managed strictly by the app Admin to authorize specific Google clinician emails.",
+      "title": "Authorized Clinician / Admin Email",
+      "description": "Invite-only allowlist & subscription record managed strictly by Admins to authorize clinician emails with timed (default 31-day or custom days/years) or admin access.",
       "type": "object",
       "properties": {
         "email": { "type": "string", "maxLength": 160, "description": "Normalized lowercase clinician email matching document ID." },
         "label": { "type": "string", "maxLength": 100, "description": "Optional clinician display name or department tag." },
+        "role": { "type": "string", "pattern": "^(doctor|admin)$", "description": "Access role: doctor (timed subscription) or admin (co-admin)." },
         "active": { "type": "boolean", "description": "Whether this email currently has active access." },
+        "expiresAt": { "type": "integer", "description": "Subscription expiry epoch ms (0 = unlimited / lifetime, e.g. for admins)." },
+        "durationDays": { "type": "integer", "description": "Last granted subscription duration in days (0 = unlimited, default 31)." },
+        "renewedAt": { "type": "integer", "description": "Epoch ms of most recent subscription activation or renewal." },
         "addedBy": { "type": "string", "maxLength": 128, "description": "Immutable UID of the Admin who added the invite." },
         "createdAt": { "type": "integer" },
         "updatedAt": { "type": "integer" }
       },
-      "required": ["email", "label", "active", "addedBy", "createdAt", "updatedAt"]
+      "required": ["email", "label", "role", "active", "expiresAt", "durationDays", "renewedAt", "addedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
