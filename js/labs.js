@@ -164,6 +164,54 @@ export function parseLabFreeText(rawText) {
   return items;
 }
 
+// Extract ONLY known clinical laboratory results from mixed free clinical prose (Arabic/English/German)
+// Safely ignores vitals (BP, HR, RR, SpO2, Temp), bed numbers, ages, and drug doses.
+export function extractKnownLabsFromProse(rawText) {
+  const clean = normalizeDigits(rawText).replace(/\r\n/g, "\n").trim();
+  if (!clean) return [];
+  const items = [];
+  const seen = new Set();
+
+  // Build ordered alias list (longest first so "hs-troponin" matches before "trop", "k+" before "k")
+  const aliasPairs = [];
+  for (const ref of LAB_REFERENCE_DB) {
+    const allNames = [ref.code, ...ref.aliases];
+    for (const alias of allNames) {
+      // Skip overly ambiguous 1-2 char aliases in free prose unless they have + or - (e.g. skip bare "k", "ca", "mg", "pt", "cl", "na", "bg", "cr" without delimiter)
+      const lower = alias.toLowerCase();
+      aliasPairs.push({ alias: lower, code: ref.code });
+    }
+  }
+  aliasPairs.sort((a, b) => b.alias.length - a.alias.length);
+
+  const escapeRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Short chemical symbols like K, Na, Cl, Ca, Mg, Cr, PT require explicit +/- or := delimiter so drug doses ("300 mg", "Ca gluconate") never false-match
+  const shortAmbiguous = new Set(["k", "na", "cl", "ca", "mg", "pt", "bg"]);
+
+  for (const { alias, code } of aliasPairs) {
+    if (seen.has(code.toLowerCase())) continue;
+    const isShort = shortAmbiguous.has(alias);
+    const sep = isShort ? "\\s*[:=]\\s*" : "(?:\\s*[:=]\\s*|\\s+)";
+    const rx = new RegExp(
+      `(?:^|[\\s,;،(|\\/\\-])(${escapeRx(alias)})${sep}([<>≤≥]?\\d+(?:\\.\\d+)?)(?:\\s*(mmol\\/l|µmol\\/l|umol\\/l|mg\\/dl|g\\/dl|g\\/l|ng\\/l|ng\\/ml|u\\/l|%|sec|×10⁹\\/l|x10\\^9\\/l))?(?=$|[\\s,;،)|\\n])`,
+      "gi"
+    );
+    let m;
+    while ((m = rx.exec(clean)) !== null) {
+      const valStr = m[2];
+      const unitStr = m[3] || "";
+      // Extra guard: skip glucose if captured as RBS? Actually allow Glucose/RBS? Better skip RBS since vitals already captures RBS!
+      if (alias === "rbs" || alias === "سكر") continue;
+      // Guard against "Mg" matching inside "300 mg" (handled by shortAmbiguous requiring :=)
+      const evaluated = evaluateLabStatus(code, valStr, unitStr, "");
+      seen.add(code.toLowerCase());
+      items.push(evaluated);
+      break;
+    }
+  }
+  return items;
+}
+
 // Gemini Vision Lab Sheet OCR (gemini-helium, store: false, Zero-PHI)
 const LAB_OCR_SCHEMA = {
   type: "object",

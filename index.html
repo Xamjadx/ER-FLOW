@@ -180,14 +180,15 @@
       <div class="modal-body">
         <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;" data-i18n="privacyShort">🔒 بدون بيانات شخصية: أدخل رقم السرير والعمر والجنس فقط.</div>
 
-        <!-- Compact Chart Photo Auto-Fill Bar (New Patient) -->
+        <!-- Compact Chart Photo + Text Auto-Fill Bar (New Patient) -->
         <div class="patient-scan-strip">
           <div class="patient-scan-top">
             <div class="patient-scan-title">
-              <span>📷</span>
-              <span data-i18n="chartScanTitle">تصوير ملف المريض للتعبئة التلقائية (AI)</span>
+              <span>✨</span>
+              <span data-i18n="chartScanTitle">تعبئة تلقائية لملف المريض (صورة أو نص مرتّب تلقائياً)</span>
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="btn btn-purple btn-sm" onclick="ERFlow.toggleChartTextBox('add')" data-i18n="btnTextAutoFill">📝 تعبئة بالنص</button>
               <label class="btn btn-primary btn-sm" style="cursor:pointer;">
                 <span data-i18n="btnSnapChart">📷 تصوير الملف</span>
                 <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="ERFlow.scanPatientFilePhoto(event, 'add')" />
@@ -196,6 +197,14 @@
                 <span data-i18n="btnUploadChart">🖼️ رفع صورة</span>
                 <input type="file" accept="image/*" style="display:none;" onchange="ERFlow.scanPatientFilePhoto(event, 'add')" />
               </label>
+            </div>
+          </div>
+          <div id="addChartTextBox" class="patient-scan-result" style="display:none;">
+            <textarea id="addChartTextInput" class="transfer-code-ta" style="min-height:76px;margin-top:0;margin-bottom:7px;" placeholder="اكتب أو الصق ملاحظات المريض بحرية (مثال: Resus 1 M/58 ضغط 88/54 نبض 118 أكسجين 92% ألم صدر اشتباه STEMI أعطي أسبرين 300mg + هيبارين K+ 5.9 Hb 11.2 مطلوب ECG + Troponin + استشارة قلب)..."></textarea>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="ERFlow.runChartTextAutoFill('add', 'offline')" data-i18n="btnSortOffline">⚡ ترتيب وتعبئة فورية (أوفلاين)</button>
+              <button type="button" class="btn btn-purple btn-sm" onclick="ERFlow.runChartTextAutoFill('add', 'gemini')" data-i18n="btnSortAi">✨ ترتيب ذكي (Gemini AI)</button>
+              <button type="button" class="btn btn-sm" onclick="ERFlow.fillChartTextSample('add')" data-i18n="btnSampleText">🧪 مثال نص</button>
             </div>
           </div>
           <div id="addChartScanResult" class="patient-scan-result" style="display:none;"></div>
@@ -314,14 +323,15 @@
         </div>
       </div>
       <div class="modal-body">
-        <!-- Compact Patient Chart Photo Auto-Fill Bar (Top of Patient File) -->
+        <!-- Compact Patient Chart Photo + Text Auto-Fill Bar (Top of Patient File) -->
         <div id="patientChartScanBar" class="patient-scan-strip">
           <div class="patient-scan-top">
             <div class="patient-scan-title">
-              <span>📷</span>
-              <span data-i18n="chartScanTitle">تصوير ملف المريض للتعبئة التلقائية (AI)</span>
+              <span>✨</span>
+              <span data-i18n="chartScanTitle">تعبئة تلقائية لملف المريض (صورة أو نص مرتّب تلقائياً)</span>
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="btn btn-purple btn-sm" onclick="ERFlow.toggleChartTextBox('detail')" data-i18n="btnTextAutoFill">📝 تعبئة بالنص</button>
               <label class="btn btn-primary btn-sm" style="cursor:pointer;">
                 <span data-i18n="btnSnapChart">📷 تصوير الملف</span>
                 <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="ERFlow.scanPatientFilePhoto(event, 'detail')" />
@@ -330,6 +340,14 @@
                 <span data-i18n="btnUploadChart">🖼️ رفع صورة</span>
                 <input type="file" accept="image/*" style="display:none;" onchange="ERFlow.scanPatientFilePhoto(event, 'detail')" />
               </label>
+            </div>
+          </div>
+          <div id="detailChartTextBox" class="patient-scan-result" style="display:none;">
+            <textarea id="detailChartTextInput" class="transfer-code-ta" style="min-height:76px;margin-top:0;margin-bottom:7px;" placeholder="اكتب أو الصق أي مستجدات/علامات حيوية/تحاليل/أدوية/مهام وسيرتبها التطبيق تلقائياً داخل خانات هذا المريض (مثال: ضغط 95/60 نبض 112 حرارة 38.8 K+ 6.1 Hb 8.4 أعطي 1L NS + Ceftriaxone 2g مطلوب Blood cultures + استشارة ICU)..."></textarea>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="ERFlow.runChartTextAutoFill('detail', 'offline')" data-i18n="btnSortOffline">⚡ ترتيب وتعبئة فورية (أوفلاين)</button>
+              <button type="button" class="btn btn-purple btn-sm" onclick="ERFlow.runChartTextAutoFill('detail', 'gemini')" data-i18n="btnSortAi">✨ ترتيب ذكي (Gemini AI)</button>
+              <button type="button" class="btn btn-sm" onclick="ERFlow.fillChartTextSample('detail')" data-i18n="btnSampleText">🧪 مثال نص</button>
             </div>
           </div>
           <div id="detailChartScanResult" class="patient-scan-result" style="display:none;"></div>
@@ -1048,6 +1066,6 @@
     <div id="qrFullscreenBody" style="display:flex;flex-direction:column;align-items:center;gap:12px;max-width:460px;width:100%;"></div>
   </div>
 
-  <script type="module" src="js/app.js?v=4.1"></script>
+  <script type="module" src="js/app.js?v=4.2"></script>
 </body>
 </html>

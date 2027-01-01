@@ -218,21 +218,27 @@ function parseSinglePatientBlock(block, index) {
 
   // 4. Complaint & Working Dx
   const complaint = matchComplaintKey(txt);
+  const stopAtNextSection = (s) => String(s || "")
+    .split(/(?=\s+(?:أعطي|أخذ|اعطي|علاج|مطلوب|طلبات|متابعة|بانتظار|تحاليل|خطة\s*الطوارئ|إذا|لو|في\s*حال|gave|given|meds?|need|plan|pending|orders?|contingency|if\s+|labs?\s*:|k\+\s*\d|hb\s*\d|wbc\s*\d|lactate\s*\d|cr\s*\d|hs-?troponin\s*\d))/i)[0]
+    .trim();
+
   let workingDx = "";
-  const dxMatch = txt.match(/(?:working\s*dx|dx|imp(?:ression)?|r\/o|تشخيص(?:\s*مبدئي)?|اشتباه)\s*[:：\-]?\s*([^\n.;،]+)/i);
-  if (dxMatch) workingDx = dxMatch[1].trim().slice(0, 140);
+  const dxMatch = txt.match(/(?:working\s*dx|dx|imp(?:ression)?|r\/o|تشخيص(?:\s*مبدئي)?|اشتباه)\s*[:：\-]?\s*([^\n;،]+)/i);
+  if (dxMatch) workingDx = stopAtNextSection(dxMatch[1]).replace(/\.$/, "").trim().slice(0, 140);
 
   let customComplaint = "";
   if (complaint === "__custom__") {
-    const coMatch = txt.match(/(?:c\/o|cc|complaint|الشكوى|يشتكي\s*من|جاي\s*ب)\s*[:：\-]?\s*([^\n.;،]+)/i);
-    customComplaint = (coMatch ? coMatch[1].trim() : workingDx || txt.split("\n")[0].slice(0, 80)).slice(0, 140);
+    const coMatch = txt.match(/(?:c\/o|cc|complaint|الشكوى|يشتكي\s*من|جاي\s*ب)\s*[:：\-]?\s*([^\n;،]+)/i);
+    customComplaint = stopAtNextSection(coMatch ? coMatch[1] : workingDx || txt.split("\n")[0].slice(0, 80)).slice(0, 140);
   }
 
   // 5. Given Meds
   const medsFound = [];
   const givenLine = txt.match(/(?:gave|given|meds?|tx|rx|أعطي|أخذ|اعطي|علاج)\s*[:：\-]?\s*([^\n]+)/i);
-  if (givenLine) medsFound.push(givenLine[1].trim());
-  else {
+  if (givenLine) {
+    const cleanMeds = stopAtNextSection(givenLine[1]).trim();
+    if (cleanMeds) medsFound.push(cleanMeds);
+  } else {
     const drugRx = /\b(?:aspirin|asa|gtn|nitro|morphine|paracetamol|acetaminophen|ondansetron|zofran|ceftriaxone|tazocin|piperacillin|salbutamol|ventolin|hydrocortisone|dexamethasone|diclofenac|voltaren|pantoprazole|epinephrine|adrenaline|insulin|heparin|clexane|amiodarone|midazolam|\d+(?:\.\d+)?\s*l\s*(?:ns|lr)|normal\s*saline|ringer)\b(?:\s*\d+(?:\.\d+)?\s*(?:mg|g|mcg|ml|u|l))?/gi;
     const matches = txt.match(drugRx);
     if (matches) medsFound.push([...new Set(matches.map((m) => m.trim()))].join(", "));
@@ -249,7 +255,10 @@ function parseSinglePatientBlock(block, index) {
   };
   const planLine = txt.match(/(?:need|plan|pending|chase|todo|orders?|مطلوب|طلبات|متابعة|بانتظار)\s*[:：\-]?\s*([^\n]+)/i);
   if (planLine) {
-    planLine[1].split(/[,،+•;\/]/).forEach((part) => addTask(part));
+    const cleanPlan = planLine[1]
+      .split(/(?=\s+(?:خطة\s*الطوارئ|إذا|لو|في\s*حال|contingency|if\s+))/i)[0]
+      .trim();
+    cleanPlan.split(/[,،+•;\/]/).forEach((part) => addTask(part));
   }
   // Also auto-detect common pending labs/imaging mentions if no explicit plan line
   if (!tasks.length) {
@@ -552,19 +561,28 @@ const SINGLE_PATIENT_FILE_SCHEMA = {
   }
 };
 
-export async function extractSinglePatientFileWithGemini({ apiKey, imageBase64, imageMime, validGuideKeys }) {
+export async function extractSinglePatientFileWithGemini({ apiKey, imageBase64, imageMime, freeText, validGuideKeys }) {
   const key = String(apiKey || getSavedGeminiKey() || "").trim();
   if (!key) throw new Error("MISSING_GEMINI_KEY");
-  if (!imageBase64) throw new Error("No chart image provided.");
+  const hasText = !!String(freeText || "").trim();
+  if (!imageBase64 && !hasText) throw new Error("No chart image or clinical text provided.");
 
   const prompt = [
-    "You are an expert Emergency Medicine clinical chart OCR assistant.",
-    "Read this photographed patient chart / ER triage sheet / clinical note (Arabic, English, German, or mixed medical shorthand) for ONE patient and extract all visible clinical fields into the JSON schema.",
+    "You are an expert Emergency Medicine clinical chart OCR & text-structuring assistant.",
+    "Read the provided patient chart photo and/or unstructured clinical note (Arabic, English, German, or mixed medical shorthand) for ONE patient and sort every clinical detail into the exact fields of the JSON schema.",
     "CRITICAL PRIVACY RULE (Zero-PHI): IGNORE and NEVER output patient full name, National ID, Iqama, MRN/file number, DOB, or phone number.",
     "Use Western digits (0-9) for all numbers.",
-    `For 'complaint', pick the closest key from: ${validGuideKeys.join(", ")}. If none fits and a chief complaint is visible, set complaint='__custom__' and fill 'customComplaint'. Leave fields empty strings if not present on the sheet.`,
-    "If vitals are visible, populate vitals (sbp, dbp, hr, rr, spo2, temp, rbs, o2, avpu). If any lab values appear on the sheet, include them in 'labs'."
-  ].join("\n");
+    `For 'complaint', pick the closest key from: ${validGuideKeys.join(", ")}. If none fits and a chief complaint is visible, set complaint='__custom__' and fill 'customComplaint'. Leave fields empty strings if not mentioned.`,
+    "If vitals are present, populate vitals (sbp, dbp, hr, rr, spo2, temp, rbs, o2, avpu).",
+    "Extract already-given IV fluids/meds into 'givenMeds', pending orders/consults into 'tasks', if-then watch-outs into 'contingency', lab results into 'labs', and concise PMH/HPI/Exam context into 'notes'.",
+    hasText ? `\nClinician free text for this patient:\n${String(freeText).trim()}` : ""
+  ].filter(Boolean).join("\n");
+
+  const inputBlocks = [];
+  if (imageBase64) {
+    inputBlocks.push({ type: "image", mime_type: imageMime || "image/jpeg", data: imageBase64 });
+  }
+  inputBlocks.push({ type: "text", text: prompt });
 
   const res = await fetch(GEMINI_INTERACTIONS_URL, {
     method: "POST",
@@ -575,10 +593,7 @@ export async function extractSinglePatientFileWithGemini({ apiKey, imageBase64, 
     body: JSON.stringify({
       model: GEMINI_MODEL,
       store: false,
-      input: [
-        { type: "image", mime_type: imageMime || "image/jpeg", data: imageBase64 },
-        { type: "text", text: prompt }
-      ],
+      input: inputBlocks,
       response_format: {
         type: "text",
         mime_type: "application/json",
@@ -656,4 +671,50 @@ export async function extractSinglePatientFileWithGemini({ apiKey, imageBase64, 
     labs: (Array.isArray(raw.labs) ? raw.labs : []).slice(0, 40)
   };
 }
+
+// Offline instant single-patient text auto-sorter (Arabic / English / German)
+// Non-destructive: only populates fields actually detected in the pasted/typed text so existing patient file fields are never clobbered.
+export function parseSinglePatientTextOffline(rawText) {
+  const txt = normalizeDigits(rawText).replace(/\r\n/g, "\n").trim();
+  if (!txt) return null;
+
+  const base = parseSinglePatientBlock(txt, 0);
+
+  // Detect whether each field was genuinely present in the text (avoid default fallbacks overwriting open patient file)
+  const hasExplicitBed = /(?:resus|bed|obs|wait|room|bay|iso|trauma|cubicle|fast\s*track|سرير|غرفة|إنعاش|ملاحظة)\s*#?\s*[A-Za-z0-9\-]+/i.test(txt);
+  const hasExplicitSex = /\b([MF])\s*[\/\-]\s*\d{1,3}\b|\b\d{1,3}\s*(?:yo|y\/o|yrs?|years?|y)?\s*[\/\-,\s]\s*([MF]|male|female)\b|\b(male|female|man|woman|lady|pregnant|männlich|weiblich)\b|ذكر|رجل|أنثى|انثى|امرأة|سيدة|حامل|طفل|طفلة/i.test(txt);
+  const hasExplicitStatus = /\b(resus|red|critical|shock|unstable|code|green|improv|pain-?free|better|wait|stable|gray|kritisch)\b|حرج|إنعاش|أحمر|متحسن|أخضر|مستقر|منتظر/i.test(txt)
+    || (base.vitals && (base.vitals.news2 >= 7 || base.vitals.qsofa >= 2 || base.vitals.hasRedSingle || (base.vitals.map && base.vitals.map < 65) || (base.vitals.shockIndex && base.vitals.shockIndex >= 1.0)));
+  const hasExplicitDispo = /\b(icu|ccu|intubat|critical\s*care|admit|admission|ward|discharge|d\/c|home|go\s*home|consult|refer|referral|obs|observation|reassess|pending|await|chase|results)\b|عناية\s*مركزة|تنويم|خروج|للبيت|استشارة|تحويل|ملاحظة|بانتظار\s*نتائج/i.test(txt);
+  const hasExplicitCustomComplaint = /(?:c\/o|cc|complaint|الشكوى|يشتكي\s*من|جاي\s*ب)\s*[:：\-]?\s*([^\n.;،]+)/i.test(txt);
+
+  // Extract Contingency ("إذا ... / لو ... / If ... / Contingency: ...")
+  let contingency = "";
+  const contExplicit = txt.match(/(?:contingency|if-?then|خطة\s*الطوارئ|تنبيه\s*متابعة|انتبه)\s*[:：\-]?\s*([^\n]+)/i);
+  if (contExplicit) {
+    contingency = contExplicit[1].trim().slice(0, 400);
+  } else {
+    const condMatch = txt.match(/(?:إذا|لو|في\s*حال|\bif\b|\bbei\b)\s+([^\n.;،]{8,220})/i);
+    if (condMatch) contingency = condMatch[0].trim().slice(0, 400);
+  }
+
+  return {
+    bed: hasExplicitBed ? base.bed : "",
+    age: base.age || "",
+    sex: hasExplicitSex ? base.sex : "",
+    status: hasExplicitStatus ? base.status : "",
+    complaint: base.complaint !== "__custom__" ? base.complaint : (hasExplicitCustomComplaint ? "__custom__" : ""),
+    customComplaint: base.complaint === "__custom__" && hasExplicitCustomComplaint ? base.customComplaint : "",
+    workingDx: base.workingDx || "",
+    disposition: hasExplicitDispo ? base.disposition : "",
+    consultTeam: base.consultTeam && base.consultTeam !== "none" ? base.consultTeam : "",
+    givenMeds: base.givenMeds || "",
+    contingency,
+    notes: txt.slice(0, 2000),
+    vitals: base.vitals || null,
+    tasks: (base.tasks || []).map((tk) => tk.text).filter(Boolean).slice(0, 25),
+    labs: []
+  };
+}
+
 
