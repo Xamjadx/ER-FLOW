@@ -498,3 +498,162 @@ export async function extractWithGemini({ apiKey, imageBase64, imageMime, freeTe
     patients: normalizedPatients
   };
 }
+
+// Single-Patient Chart / File Photo OCR Extractor (for the compact bar at the top of a patient's file)
+const SINGLE_PATIENT_FILE_SCHEMA = {
+  type: "object",
+  properties: {
+    bed: { type: "string", description: "Bed/room label if visible (e.g. Resus 1, Bed 4)." },
+    age: { type: "string", description: "Age in years (digits only, empty if unknown)." },
+    sex: { type: "string", enum: ["M", "F", ""] },
+    status: { type: "string", enum: ["red", "yellow", "green", "gray", ""] },
+    complaint: { type: "string", description: "Closest matching key from validGuideKeys or '__custom__' or ''." },
+    customComplaint: { type: "string" },
+    workingDx: { type: "string" },
+    disposition: { type: "string", enum: ["workup", "pending_results", "pending_consult", "obs", "admit_ward", "admit_icu", "discharge", ""] },
+    consultTeam: { type: "string", enum: ["none", "im", "cardio", "gs", "icu", "ortho", "neuro", "nsg", "peds", "obgyn", "uro", "ent", "ophth", "psych", ""] },
+    givenMeds: { type: "string", description: "IV fluids / medications already given." },
+    contingency: { type: "string", description: "If-then watch-out plan if noted." },
+    notes: { type: "string", description: "Concise de-identified clinical summary: PMH, allergies, HPI, key exam findings." },
+    vitals: {
+      type: "object",
+      properties: {
+        sbp: { type: "string" },
+        dbp: { type: "string" },
+        hr: { type: "string" },
+        rr: { type: "string" },
+        spo2: { type: "string" },
+        temp: { type: "string" },
+        o2: { type: "string", enum: ["no", "yes", ""] },
+        avpu: { type: "string", enum: ["A", "C", "V", "P", "U", ""] },
+        rbs: { type: "string" }
+      }
+    },
+    tasks: {
+      type: "array",
+      items: { type: "string" },
+      description: "Pending orders, labs, imaging, consults, or follow-up actions."
+    },
+    labs: {
+      type: "array",
+      description: "Any laboratory test results visible on this patient chart.",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          value: { type: "string" },
+          unit: { type: "string" },
+          refRange: { type: "string" },
+          flag: { type: "string", enum: ["normal", "high", "low", "crit_high", "crit_low"] }
+        },
+        required: ["name", "value"]
+      }
+    }
+  }
+};
+
+export async function extractSinglePatientFileWithGemini({ apiKey, imageBase64, imageMime, validGuideKeys }) {
+  const key = String(apiKey || getSavedGeminiKey() || "").trim();
+  if (!key) throw new Error("MISSING_GEMINI_KEY");
+  if (!imageBase64) throw new Error("No chart image provided.");
+
+  const prompt = [
+    "You are an expert Emergency Medicine clinical chart OCR assistant.",
+    "Read this photographed patient chart / ER triage sheet / clinical note (Arabic, English, German, or mixed medical shorthand) for ONE patient and extract all visible clinical fields into the JSON schema.",
+    "CRITICAL PRIVACY RULE (Zero-PHI): IGNORE and NEVER output patient full name, National ID, Iqama, MRN/file number, DOB, or phone number.",
+    "Use Western digits (0-9) for all numbers.",
+    `For 'complaint', pick the closest key from: ${validGuideKeys.join(", ")}. If none fits and a chief complaint is visible, set complaint='__custom__' and fill 'customComplaint'. Leave fields empty strings if not present on the sheet.`,
+    "If vitals are visible, populate vitals (sbp, dbp, hr, rr, spo2, temp, rbs, o2, avpu). If any lab values appear on the sheet, include them in 'labs'."
+  ].join("\n");
+
+  const res = await fetch(GEMINI_INTERACTIONS_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": key
+    },
+    body: JSON.stringify({
+      model: GEMINI_MODEL,
+      store: false,
+      input: [
+        { type: "image", mime_type: imageMime || "image/jpeg", data: imageBase64 },
+        { type: "text", text: prompt }
+      ],
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: SINGLE_PATIENT_FILE_SCHEMA
+      }
+    })
+  });
+
+  if (!res.ok) {
+    let errMsg = `Gemini API HTTP ${res.status}`;
+    try {
+      const ej = await res.json();
+      errMsg = ej?.error?.message || errMsg;
+    } catch {}
+    throw new Error(errMsg);
+  }
+
+  const data = await res.json();
+  let outputText = data.output_text || "";
+  if (!outputText && Array.isArray(data.steps)) {
+    const parts = [];
+    for (const step of data.steps) {
+      if (step.type === "model_output" && Array.isArray(step.content)) {
+        for (const item of step.content) {
+          if (item.type === "text" && item.text) parts.push(item.text);
+        }
+      }
+    }
+    outputText = parts.join("\n").trim();
+  }
+  if (!outputText) throw new Error("Empty response from Gemini API");
+
+  const cleaned = outputText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+  const raw = JSON.parse(cleaned);
+  const now = Date.now();
+
+  const vRaw = raw.vitals || {};
+  const vObj = {
+    ts: now,
+    sbp: normalizeDigits(vRaw.sbp || ""),
+    dbp: normalizeDigits(vRaw.dbp || ""),
+    hr: normalizeDigits(vRaw.hr || ""),
+    rr: normalizeDigits(vRaw.rr || ""),
+    spo2: normalizeDigits(vRaw.spo2 || ""),
+    temp: normalizeDigits(vRaw.temp || ""),
+    o2: vRaw.o2 === "yes" ? "yes" : "no",
+    avpu: ["A", "C", "V", "P", "U"].includes(vRaw.avpu) ? vRaw.avpu : "A",
+    rbs: normalizeDigits(vRaw.rbs || "")
+  };
+  const hasVitals = !!(vObj.sbp || vObj.hr || vObj.rr || vObj.spo2 || vObj.temp || vObj.rbs);
+  if (hasVitals) Object.assign(vObj, calcScores(vObj));
+
+  const validComplaint = raw.complaint && (validGuideKeys.includes(raw.complaint) || raw.complaint === "__custom__")
+    ? raw.complaint
+    : "";
+
+  return {
+    bed: String(raw.bed || "").trim().slice(0, 60),
+    age: normalizeDigits(raw.age || "").trim().slice(0, 12),
+    sex: raw.sex === "F" ? "F" : (raw.sex === "M" ? "M" : ""),
+    status: ["red", "yellow", "green", "gray"].includes(raw.status) ? raw.status : "",
+    complaint: validComplaint,
+    customComplaint: String(raw.customComplaint || "").trim().slice(0, 200),
+    workingDx: String(raw.workingDx || "").trim().slice(0, 200),
+    disposition: String(raw.disposition || "").trim().slice(0, 40),
+    consultTeam: String(raw.consultTeam || "").trim().slice(0, 40),
+    givenMeds: String(raw.givenMeds || "").trim().slice(0, 800),
+    contingency: String(raw.contingency || "").trim().slice(0, 800),
+    notes: String(raw.notes || "").trim().slice(0, 2500),
+    vitals: hasVitals ? vObj : null,
+    tasks: (Array.isArray(raw.tasks) ? raw.tasks : [])
+      .map((tk) => String(tk || "").trim().slice(0, 260))
+      .filter(Boolean)
+      .slice(0, 25),
+    labs: (Array.isArray(raw.labs) ? raw.labs : []).slice(0, 40)
+  };
+}
+

@@ -272,7 +272,10 @@ export const I18N = {
     lblGoogleAccLabel: "تسمية الحساب (اختياري)",
     btnAddGoogleAcc: "+ إضافة الحساب للقائمة",
     btnSignInOtherGoogle: "➕ الدخول بحساب Google آخر",
-    lockGoogleAccsLbl: "🔒 السماح بالدخول على هذا الجهاز فقط بحسابات Google التي أضفتها أعلاه"
+    lockGoogleAccsLbl: "🔒 السماح بالدخول على هذا الجهاز فقط بحسابات Google التي أضفتها أعلاه",
+    chartScanTitle: "تصوير ملف المريض للتعبئة التلقائية (AI)",
+    btnSnapChart: "📷 تصوير الملف",
+    btnUploadChart: "🖼️ رفع صورة"
   },
   en: {
     appTitle: "ER-Flow Triage",
@@ -503,7 +506,10 @@ export const I18N = {
     lblGoogleAccLabel: "Label (e.g. ER Shift / Personal)",
     btnAddGoogleAcc: "+ Add Account",
     btnSignInOtherGoogle: "➕ Sign in with Another Google Account",
-    lockGoogleAccsLbl: "🔒 Only allow sign-in with the Google accounts in my list above"
+    lockGoogleAccsLbl: "🔒 Only allow sign-in with the Google accounts in my list above",
+    chartScanTitle: "Snap Patient File to Auto-Fill (AI)",
+    btnSnapChart: "📷 Snap Chart",
+    btnUploadChart: "🖼️ Photo"
   },
   de: {
     appTitle: "ER-Flow Triage",
@@ -733,6 +739,9 @@ export const I18N = {
     lblGoogleAccLabel: "Bezeichnung (z. B. ZNA-Dienst / Privat)",
     btnAddGoogleAcc: "+ Konto hinzufügen",
     btnSignInOtherGoogle: "➕ Mit anderem Google-Konto anmelden",
-    lockGoogleAccsLbl: "🔒 Anmeldung auf diesem Gerät nur für meine hinzugefügten Google-Konten erlauben"
+    lockGoogleAccsLbl: "🔒 Anmeldung auf diesem Gerät nur für meine hinzugefügten Google-Konten erlauben",
+    chartScanTitle: "Patientenakte fotografieren & automatisch ausfüllen (AI)",
+    btnSnapChart: "📷 Akte scannen",
+    btnUploadChart: "🖼️ Foto"
   }
 };

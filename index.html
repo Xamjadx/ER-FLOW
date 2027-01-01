@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=3.7" />
+  <link rel="stylesheet" href="css/styles.css?v=3.8" />
 </head>
 <body class="mode-simple">
 
@@ -132,7 +132,28 @@
         <button class="btn btn-sm" onclick="ERFlow.closeModal('addModal')">✕</button>
       </div>
       <div class="modal-body">
-        <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;" data-i18n="privacyShort">🔒 بدون بيانات شخصية: أدخل رقم السرير والعمر والجنس فقط.</div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;" data-i18n="privacyShort">🔒 بدون بيانات شخصية: أدخل رقم السرير والعمر والجنس فقط.</div>
+
+        <!-- Compact Chart Photo Auto-Fill Bar (New Patient) -->
+        <div class="patient-scan-strip">
+          <div class="patient-scan-top">
+            <div class="patient-scan-title">
+              <span>📷</span>
+              <span data-i18n="chartScanTitle">تصوير ملف المريض للتعبئة التلقائية (AI)</span>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+              <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                <span data-i18n="btnSnapChart">📷 تصوير الملف</span>
+                <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="ERFlow.scanPatientFilePhoto(event, 'add')" />
+              </label>
+              <label class="btn btn-sm" style="cursor:pointer;">
+                <span data-i18n="btnUploadChart">🖼️ رفع صورة</span>
+                <input type="file" accept="image/*" style="display:none;" onchange="ERFlow.scanPatientFilePhoto(event, 'add')" />
+              </label>
+            </div>
+          </div>
+          <div id="addChartScanResult" class="patient-scan-result" style="display:none;"></div>
+        </div>
 
         <!-- Core 4 Fields (Always Visible in Simple & Pro) -->
         <div class="form-grid">
@@ -246,6 +267,27 @@
         </div>
       </div>
       <div class="modal-body">
+        <!-- Compact Patient Chart Photo Auto-Fill Bar (Top of Patient File) -->
+        <div id="patientChartScanBar" class="patient-scan-strip">
+          <div class="patient-scan-top">
+            <div class="patient-scan-title">
+              <span>📷</span>
+              <span data-i18n="chartScanTitle">تصوير ملف المريض للتعبئة التلقائية (AI)</span>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+              <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                <span data-i18n="btnSnapChart">📷 تصوير الملف</span>
+                <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="ERFlow.scanPatientFilePhoto(event, 'detail')" />
+              </label>
+              <label class="btn btn-sm" style="cursor:pointer;">
+                <span data-i18n="btnUploadChart">🖼️ رفع صورة</span>
+                <input type="file" accept="image/*" style="display:none;" onchange="ERFlow.scanPatientFilePhoto(event, 'detail')" />
+              </label>
+            </div>
+          </div>
+          <div id="detailChartScanResult" class="patient-scan-result" style="display:none;"></div>
+        </div>
+
         <div class="tabs">
           <button class="tab-btn active" onclick="ERFlow.switchTab('tabVitals', this)" data-i18n="tabVitals">📊 العلامات الحيوية</button>
           <button class="tab-btn" onclick="ERFlow.switchTab('tabLabs', this)"><span data-i18n="tabLabs">🧪 التحاليل</span><span id="tabLabsBadge" class="tab-badge" style="display:none;">0</span></button>
@@ -861,6 +903,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js?v=3.7"></script>
+  <script type="module" src="js/app.js?v=3.8"></script>
 </body>
 </html>

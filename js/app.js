@@ -28,8 +28,14 @@ import { createCodeBlueController, playClinicalBeep } from "./code-blue.js";
 import { encodeShiftTransferCode, decodeShiftTransferCode, buildShiftTransferUrl } from "./qr-handoff.js";
 import { ORDER_BUNDLES, QUICK_MED_CHIPS } from "./bundles.js";
 import { createSmartIntakeController } from "./smart-intake-ui.js";
+import {
+  compressImageFile,
+  getSavedGeminiKey,
+  saveGeminiKey,
+  extractSinglePatientFileWithGemini
+} from "./smart-intake.js";
 import { createLabsController } from "./labs-ui.js";
-import { getAbnormalLabsFromPatient, formatLabFlagArrow } from "./labs.js";
+import { getAbnormalLabsFromPatient, formatLabFlagArrow, evaluateLabStatus } from "./labs.js";
 
 // ===================== STATE =====================
 let lang = "ar";
@@ -870,7 +876,256 @@ function toggleCustomComplaintInput(prefix) {
   document.getElementById(prefix + "CustomBox").style.display = (val === "__custom__") ? (prefix === "f" ? "grid" : "block") : "none";
 }
 
+// ===================== PATIENT FILE PHOTO AUTO-FILL (GEMINI OCR) =====================
+let pendingChartScan = { detail: null, add: null }; // { image, extracted }
+let pendingAddScanExtras = null; // { givenMeds, contingency, consultTeam, tasks, labs, image }
+
+function normalizeExtractedLabs(rawLabs) {
+  const validFlags = new Set(["normal", "high", "low", "crit_high", "crit_low"]);
+  return (Array.isArray(rawLabs) ? rawLabs : []).slice(0, 40).map((it) => {
+    const auto = evaluateLabStatus(it.name, it.value, it.unit || "", it.refRange || "");
+    return {
+      name: String(it.name || auto.name).slice(0, 40),
+      value: String(it.value || auto.value).slice(0, 24),
+      unit: String(it.unit || auto.unit || "").slice(0, 20),
+      refRange: String(it.refRange || auto.refRange || "").slice(0, 32),
+      status: validFlags.has(it.flag) ? it.flag : auto.status
+    };
+  }).filter((x) => x.name && x.value);
+}
+
+function clearChartScanResult(target = "detail") {
+  pendingChartScan[target] = null;
+  if (target === "add") pendingAddScanExtras = null;
+  const box = document.getElementById(target === "add" ? "addChartScanResult" : "detailChartScanResult");
+  if (box) {
+    box.style.display = "none";
+    box.innerHTML = "";
+  }
+}
+
+async function scanPatientFilePhoto(ev, target = "detail") {
+  const file = ev.target.files?.[0];
+  if (!file) return;
+  const box = document.getElementById(target === "add" ? "addChartScanResult" : "detailChartScanResult");
+  if (!box) return;
+  box.style.display = "block";
+  box.innerHTML = `<div style="font-weight:700;color:var(--yellow);">⏳ ${lang === "de" ? "Foto wird komprimiert..." : (lang === "ar" ? "جاري ضغط وتجهيز صورة ملف المريض..." : "Compressing patient file photo...")}</div>`;
+  try {
+    const img = await compressImageFile(file, 1500, 0.84);
+    pendingChartScan[target] = { image: img, extracted: null };
+    ev.target.value = "";
+    await runChartScanExtraction(target);
+  } catch (err) {
+    box.innerHTML = `<div style="color:var(--red);font-weight:700;">❌ ${escapeHtml(err?.message || "Failed to read photo")}</div>`;
+    ev.target.value = "";
+  }
+}
+
+async function saveChartScanKeyAndResume(target = "detail") {
+  const inp = document.getElementById(`chartScanKey_${target}`);
+  const val = (inp?.value || "").trim();
+  if (!val) {
+    showToast(lang === "de" ? "Bitte Gemini-Key eingeben" : (lang === "ar" ? "أدخل مفتاح Gemini أولاً" : "Enter your Gemini API key first"));
+    return;
+  }
+  saveGeminiKey(val);
+  showToast(lang === "de" ? "✅ Gemini-Key lokal gespeichert" : (lang === "ar" ? "✅ تم حفظ مفتاح Gemini — جاري قراءة الصورة..." : "✅ Gemini key saved — scanning photo..."));
+  await runChartScanExtraction(target);
+}
+
+async function runChartScanExtraction(target = "detail") {
+  const slot = pendingChartScan[target];
+  const box = document.getElementById(target === "add" ? "addChartScanResult" : "detailChartScanResult");
+  if (!slot?.image || !box) return;
+
+  const key = getSavedGeminiKey();
+  if (!key) {
+    const msg = lang === "de"
+      ? '🔑 Für die Foto-Texterkennung einmalig deinen kostenlosen <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:800;">Gemini API-Key</a> eingeben (wird nur lokal gespeichert, <code>store: false</code>):'
+      : (lang === "ar"
+        ? '🔑 لقراءة صورة ملف المريض تلقائياً، أضف مفتاح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:800;">Gemini المجاني</a> مرة واحدة (يُحفظ على جهازك فقط، <code>store: false</code>):'
+        : '🔑 To auto-read the patient chart photo, enter your free <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:800;">Gemini API Key</a> once (stored locally only, <code>store: false</code>):');
+    box.style.display = "block";
+    box.innerHTML = `
+      <div class="patient-scan-preview">
+        <img class="patient-scan-thumb" src="${slot.image.previewUrl}" alt="Chart preview" />
+        <div style="flex:1;min-width:200px;">
+          <div style="font-size:12px;margin-bottom:6px;">${msg}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <input id="chartScanKey_${target}" type="password" dir="ltr" class="search-input" style="padding:5px 8px;font-size:12px;" placeholder="AIzaSy..." />
+            <button type="button" class="btn btn-primary btn-sm" onclick="ERFlow.saveChartScanKeyAndResume('${target}')">💾 ${lang === "de" ? "Speichern & Scannen" : (lang === "ar" ? "حفظ وقراءة الصورة" : "Save & Scan")}</button>
+            <button type="button" class="btn btn-sm" onclick="ERFlow.clearChartScanResult('${target}')">✕</button>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  box.style.display = "block";
+  box.innerHTML = `<div style="font-weight:700;color:var(--purple);">✨ ${lang === "de" ? "Gemini AI liest die Patientenakte und füllt die Felder..." : (lang === "ar" ? "✨ جاري قراءة صورة ملف المريض واستخراج البيانات بـ Gemini AI..." : "✨ Reading patient chart photo with Gemini AI...")}</div>`;
+
+  try {
+    const validGuideKeys = Object.keys(getAllGuides());
+    const extracted = await extractSinglePatientFileWithGemini({
+      apiKey: key,
+      imageBase64: slot.image.base64,
+      imageMime: slot.image.mimeType,
+      validGuideKeys
+    });
+    slot.extracted = extracted;
+
+    const chips = [];
+    if (extracted.bed) chips.push(`<span class="chip blue">🛏 ${escapeHtml(extracted.bed)}</span>`);
+    if (extracted.age || extracted.sex) chips.push(`<span class="chip">${escapeHtml(extracted.sex || "?")}/${escapeHtml(extracted.age || "?")}</span>`);
+    if (extracted.workingDx) chips.push(`<span class="chip purple">Dx: ${escapeHtml(extracted.workingDx)}</span>`);
+    if (extracted.vitals) chips.push(`<span class="chip ${extracted.vitals.news2 >= 5 ? "red" : "green"}">🩺 BP ${escapeHtml(extracted.vitals.sbp || "-")}/${escapeHtml(extracted.vitals.dbp || "-")} • HR ${escapeHtml(extracted.vitals.hr || "-")} • NEWS2:${extracted.vitals.news2}</span>`);
+    if (extracted.givenMeds) chips.push(`<span class="chip green">💊 ${escapeHtml(extracted.givenMeds.slice(0, 48))}</span>`);
+    if (extracted.tasks.length) chips.push(`<span class="chip yellow">📌 ${extracted.tasks.length} ${lang === "de" ? "Aufgaben" : (lang === "ar" ? "مهام" : "tasks")}</span>`);
+    if (extracted.labs.length) chips.push(`<span class="chip red">🧪 ${extracted.labs.length} ${lang === "de" ? "Laborwerte" : (lang === "ar" ? "تحاليل" : "labs")}</span>`);
+
+    if (target === "add") {
+      // Immediately populate the Add Patient form fields so user just reviews & clicks Save!
+      if (extracted.bed) document.getElementById("fBed").value = extracted.bed;
+      if (extracted.age) document.getElementById("fAge").value = extracted.age;
+      if (extracted.sex) document.getElementById("fSex").value = extracted.sex;
+      if (extracted.status) document.getElementById("fStatus").value = extracted.status;
+      if (extracted.complaint) {
+        const sel = document.getElementById("fComplaint");
+        if (sel.querySelector(`option[value="${CSS.escape(extracted.complaint)}"]`)) sel.value = extracted.complaint;
+        else sel.value = "__custom__";
+        toggleCustomComplaintInput("f");
+      }
+      if (extracted.customComplaint) document.getElementById("fCustomComplaint").value = extracted.customComplaint;
+      if (extracted.workingDx) document.getElementById("fWorkingDx").value = extracted.workingDx;
+      if (extracted.disposition) document.getElementById("fDisposition").value = extracted.disposition;
+      if (extracted.vitals) {
+        const v = extracted.vitals;
+        document.getElementById("fSbp").value = v.sbp || "";
+        document.getElementById("fDbp").value = v.dbp || "";
+        document.getElementById("fHr").value = v.hr || "";
+        document.getElementById("fRr").value = v.rr || "";
+        document.getElementById("fSpo2").value = v.spo2 || "";
+        document.getElementById("fTemp").value = v.temp || "";
+        document.getElementById("fO2").value = v.o2 || "no";
+        document.getElementById("fAvpu").value = v.avpu || "A";
+        document.getElementById("fRbs").value = v.rbs || "";
+      }
+      if (extracted.notes) document.getElementById("fNotes").value = extracted.notes;
+
+      pendingAddScanExtras = {
+        givenMeds: extracted.givenMeds || "",
+        contingency: extracted.contingency || "",
+        consultTeam: extracted.consultTeam || "none",
+        tasks: extracted.tasks || [],
+        labs: normalizeExtractedLabs(extracted.labs),
+        image: slot.image
+      };
+      optionalAddExpanded = true;
+      updateAddOptionalVisibility();
+
+      box.innerHTML = `
+        <div class="patient-scan-preview">
+          <img class="patient-scan-thumb" src="${slot.image.previewUrl}" alt="Scanned chart" />
+          <div style="flex:1;min-width:190px;">
+            <div style="font-weight:800;color:var(--green);margin-bottom:5px;">✅ ${lang === "de" ? "Felder automatisch aus der Akte ausgefüllt — prüfen & speichern!" : (lang === "ar" ? "تمت تعبئة خانات المريض تلقائياً من الصورة — راجعها واضغط «حفظ المريض»" : "Form fields auto-filled from chart photo — review & tap Save!")}</div>
+            <div class="chips-row">${chips.join("")}</div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="ERFlow.clearChartScanResult('add')">✕</button>
+        </div>`;
+      showToast(lang === "de" ? "✅ Akte gelesen & Felder ausgefüllt" : (lang === "ar" ? "✅ تمت قراءة الملف وتعبئة الخانات تلقائياً" : "✅ Chart scanned & fields auto-filled"));
+      return;
+    }
+
+    // Target === "detail": show compact summary & 1-tap Apply button into open patient file
+    box.innerHTML = `
+      <div class="patient-scan-preview">
+        <img class="patient-scan-thumb" src="${slot.image.previewUrl}" alt="Scanned chart" />
+        <div style="flex:1;min-width:190px;">
+          <div style="font-weight:800;color:var(--green);margin-bottom:5px;">✨ ${lang === "de" ? "Daten aus Patientenakte erkannt — bereit zum Übernehmen:" : (lang === "ar" ? "تم استخراج البيانات من صورة الملف — جاهزة للتعبئة الفورية:" : "Extracted from chart photo — ready to auto-fill this file:")}</div>
+          <div class="chips-row" style="margin-bottom:7px;">${chips.join("") || `<span class="chip">${lang === "ar" ? "ملاحظات نصية" : "Clinical notes"}</span>`}</div>
+          ${extracted.notes ? `<div style="font-size:11.5px;color:var(--text-muted);margin-bottom:7px;">📝 ${escapeHtml(extracted.notes.slice(0, 160))}${extracted.notes.length > 160 ? "..." : ""}</div>` : ""}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-success btn-sm" onclick="ERFlow.applyDetailChartScan()">✅ ${lang === "de" ? "In Patientenakte übernehmen" : (lang === "ar" ? "تعبئة وتحديث ملف المريض الآن" : "Auto-Fill Patient File Now")}</button>
+            <button type="button" class="btn btn-sm" onclick="ERFlow.clearChartScanResult('detail')">${t("btnCancel")}</button>
+          </div>
+        </div>
+      </div>`;
+  } catch (err) {
+    box.innerHTML = `<div style="color:var(--red);font-weight:700;">❌ ${escapeHtml(err?.message || String(err))} <button type="button" class="btn btn-sm" style="margin-inline-start:6px;" onclick="ERFlow.clearChartScanResult('${target}')">✕</button></div>`;
+  }
+}
+
+async function applyDetailChartScan() {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  const slot = pendingChartScan.detail;
+  if (!p || !slot?.extracted) return;
+
+  const ex = slot.extracted;
+  const now = Date.now();
+  if (ex.age) p.age = ex.age;
+  if (ex.sex) p.sex = ex.sex;
+  if (ex.status === "red" || (!p.vitalsHistory?.length && ex.status)) p.status = ex.status;
+  if (ex.complaint) p.complaint = ex.complaint;
+  if (ex.customComplaint) p.customComplaint = ex.customComplaint;
+  if (ex.workingDx) p.workingDx = ex.workingDx;
+  if (ex.disposition) p.disposition = ex.disposition;
+  if (ex.consultTeam && ex.consultTeam !== "none") p.consultTeam = ex.consultTeam;
+  if (ex.givenMeds) p.givenMeds = p.givenMeds ? `${p.givenMeds}; ${ex.givenMeds}` : ex.givenMeds;
+  if (ex.contingency) p.contingency = p.contingency ? `${p.contingency} | ${ex.contingency}` : ex.contingency;
+  if (ex.notes) p.notes = p.notes ? `${p.notes}\n${ex.notes}` : ex.notes;
+
+  if (ex.vitals) {
+    p.vitalsHistory = p.vitalsHistory || [];
+    p.vitalsHistory.push({ ...ex.vitals, ts: now });
+    if (ex.vitals.news2 >= 7 || ex.vitals.qsofa >= 2 || (ex.vitals.map && ex.vitals.map < 65) || (ex.vitals.shockIndex && ex.vitals.shockIndex >= 1.0)) {
+      p.status = "red";
+    }
+  }
+
+  if (ex.tasks.length) {
+    p.tasks = p.tasks || [];
+    ex.tasks.forEach((tkText, i) => {
+      if (!p.tasks.some((x) => x.text.toLowerCase() === tkText.toLowerCase())) {
+        p.tasks.push({ id: `t-${now}-${i}`, text: tkText, done: false });
+      }
+    });
+  }
+
+  const normLabs = normalizeExtractedLabs(ex.labs);
+  if (normLabs.length) {
+    const panelId = `lab_${now}_${Math.floor(Math.random() * 1000)}`;
+    if (slot.image?.previewUrl) {
+      await localDB.saveLabAttachment({
+        id: panelId,
+        patientId: p.id,
+        dataUrl: slot.image.previewUrl,
+        mimeType: slot.image.mimeType || "image/jpeg",
+        ts: now
+      });
+    }
+    p.labs = Array.isArray(p.labs) ? p.labs : [];
+    p.labs.push({
+      id: panelId,
+      ts: now,
+      panelName: lang === "de" ? "Labor aus Patientenakte" : (lang === "ar" ? "تحاليل من صورة الملف" : "Labs from Chart Photo"),
+      hasPhoto: !!slot.image?.previewUrl,
+      items: normLabs
+    });
+    if (p.labs.length > 30) p.labs = p.labs.slice(-30);
+  }
+
+  clearChartScanResult("detail");
+  refreshDetailModalContent(p);
+  renderBoard();
+  showToast(lang === "de"
+    ? `✅ Akte von ${p.bed} automatisch aktualisiert`
+    : (lang === "ar" ? `✅ تمت تعبئة وتحديث ملف ${p.bed} تلقائياً!` : `✅ Auto-filled ${p.bed} from chart photo!`));
+  await persistPatientChange(p);
+}
+
 function openAddModal() {
+  clearChartScanResult("add");
   ["fBed", "fAge", "fCustomComplaint", "fWorkingDx", "fSbp", "fDbp", "fHr", "fRr", "fSpo2", "fTemp", "fRbs", "fNotes"].forEach((id) => {
     document.getElementById(id).value = "";
   });
@@ -915,20 +1170,48 @@ async function saveNewPatient() {
   }
 
   const now = Date.now();
+  const extras = pendingAddScanExtras;
+  const pid = "p-" + now + "-" + Math.floor(Math.random() * 1000);
+  const initialLabs = [];
+  if (extras?.labs?.length) {
+    const panelId = `lab_${now}_${Math.floor(Math.random() * 1000)}`;
+    if (extras.image?.previewUrl) {
+      await localDB.saveLabAttachment({
+        id: panelId,
+        patientId: pid,
+        dataUrl: extras.image.previewUrl,
+        mimeType: extras.image.mimeType || "image/jpeg",
+        ts: now
+      });
+    }
+    initialLabs.push({
+      id: panelId,
+      ts: now,
+      panelName: lang === "de" ? "Labor aus Patientenakte" : (lang === "ar" ? "تحاليل من صورة الملف" : "Labs from Chart Photo"),
+      hasPhoto: !!extras.image?.previewUrl,
+      items: extras.labs
+    });
+  }
+
   const newP = {
-    id: "p-" + now + "-" + Math.floor(Math.random() * 1000),
+    id: pid,
     bed, age: String(document.getElementById("fAge").value || ""), sex: document.getElementById("fSex").value,
     status, complaint, customComplaint,
     workingDx: document.getElementById("fWorkingDx").value.trim(),
     disposition: document.getElementById("fDisposition").value || "workup",
-    consultTeam: "none", givenMeds: "", contingency: "",
+    consultTeam: extras?.consultTeam || "none",
+    givenMeds: extras?.givenMeds || "",
+    contingency: extras?.contingency || "",
     intervalMin: Number(document.getElementById("fInterval").value) || STATUS_META[status].defaultMin,
     createdAt: now, updatedAt: now,
     notes: document.getElementById("fNotes").value.trim(),
     vitalsHistory: hasVitals ? [v] : [],
-    checkedItems: [], tasks: [], labs: []
+    checkedItems: [],
+    tasks: (extras?.tasks || []).map((txt, i) => ({ id: `t-${now}-${i}`, text: txt, done: false })),
+    labs: initialLabs
   };
 
+  clearChartScanResult("add");
   patients.unshift(newP);
   closeModal("addModal");
   renderBoard();
@@ -941,6 +1224,7 @@ function openDetailModal(id, initialTab = "tabVitals") {
   selectedPatientId = id;
   const p = patients.find((x) => x.id === id);
   if (!p) return;
+  clearChartScanResult("detail");
   refreshDetailModalContent(p);
   const tabBtns = document.querySelectorAll("#detailModal .tab-btn");
   const mapIdx = { tabVitals: 0, tabLabs: 1, tabGuide: 2, tabTasks: 3, tabHandover: 4 };
@@ -2392,6 +2676,10 @@ window.ERFlow = {
   openAddModal,
   saveNewPatient,
   openDetailModal,
+  scanPatientFilePhoto,
+  saveChartScanKeyAndResume,
+  applyDetailChartScan,
+  clearChartScanResult,
   addVitalReading,
   toggleGuideCheck,
   addOrderToTasks,

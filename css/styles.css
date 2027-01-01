@@ -975,4 +975,53 @@ th { background: var(--surface-2); font-weight: 800; color: var(--text-muted); }
   cursor: pointer;
 }
 
+/* ===================== COMPACT PATIENT FILE PHOTO AUTO-FILL STRIP ===================== */
+.patient-scan-strip {
+  background: var(--primary-soft);
+  border: 1.5px dashed var(--primary);
+  border-radius: 11px;
+  padding: 8px 11px;
+  margin-bottom: 12px;
+}
+.patient-scan-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.patient-scan-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--primary);
+}
+.patient-scan-result {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 12.5px;
+}
+.patient-scan-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 9px;
+}
+.patient-scan-thumb {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+
 
