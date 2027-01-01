@@ -2,6 +2,7 @@
 // HEART, Wells PE, PERC Rule, Wells DVT, GCS, CURB-65, Anion Gap / Corrected Na+ & Ca+, Pediatric Dosing
 
 import { getLatestVitals } from "./scoring.js";
+import { attachExtraCalculators } from "./calculators-extra.js";
 
 const HEART_CRITERIA = [
   {
@@ -145,6 +146,7 @@ export function createCalculatorsController(ctx) {
   const escapeAttr = (s) => ctx.escapeAttr(s);
   const lang = () => ctx.getLang();
   const t = (k) => ctx.t(k);
+  const extras = attachExtraCalculators(null, ctx, () => calcLinkedPatientId);
 
   function openCalcModal(initialTab = "cTabHeart", patientId = null) {
     calcLinkedPatientId = patientId;
@@ -156,6 +158,7 @@ export function createCalculatorsController(ctx) {
         document.getElementById("calcContextText").textContent = `${t("calcLinkedPrefix")} ${p.bed} (${p.sex}/${p.age || "?"})`;
         const ageNum = Number(p.age);
         const lv = getLatestVitals(p);
+        extras.autoFillFromPatient(p);
 
         if (ageNum > 0) {
           heartState.A = ageNum >= 65 ? 2 : (ageNum >= 45 ? 1 : 0);
@@ -202,7 +205,13 @@ export function createCalculatorsController(ctx) {
     let targetTab = "cTabHeart";
     if (p) {
       const ageNum = Number(p.age);
-      if ((ageNum > 0 && ageNum < 15) || p.complaint === "peds_fever_dehyd" || p.complaint === "peds_resp") {
+      if (p.complaint === "stroke") {
+        targetTab = "cTabNihss";
+      } else if (p.complaint === "arrhythmia") {
+        targetTab = "cTabChads";
+      } else if (ageNum > 0 && ageNum < 15 && p.complaint === "trauma") {
+        targetTab = "cTabPecarn";
+      } else if ((ageNum > 0 && ageNum < 15) || p.complaint === "peds_fever_dehyd" || p.complaint === "peds_resp") {
         targetTab = "cTabPeds";
       } else if (p.complaint === "dvt_ali") {
         targetTab = "cTabWellsDvt";
@@ -210,7 +219,7 @@ export function createCalculatorsController(ctx) {
         targetTab = "cTabWellsPe";
       } else if (p.complaint === "dka_glycemic") {
         targetTab = "cTabAnionGap";
-      } else if (p.complaint === "trauma" || p.complaint === "ams_delirium" || p.complaint === "stroke" || p.complaint === "headache") {
+      } else if (p.complaint === "trauma" || p.complaint === "ams_delirium" || p.complaint === "headache") {
         targetTab = "cTabGcs";
       } else if (p.complaint === "fever_sepsis") {
         targetTab = "cTabCurb65";
@@ -242,6 +251,7 @@ export function createCalculatorsController(ctx) {
     renderCurb65Calc();
     renderAnionGapCalc();
     renderPedsCalc();
+    extras.renderExtras();
     if (document.getElementById("pedsEstAge")?.value) updatePedsWeightEstimate();
   }
 
@@ -963,6 +973,7 @@ export function createCalculatorsController(ctx) {
     applyEstimatedWeight,
     renderPedsCalc,
     copyPedsSummary,
-    savePedsSummary
+    savePedsSummary,
+    ...extras
   };
 }

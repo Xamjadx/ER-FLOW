@@ -23,13 +23,18 @@ import {
   cloudSaveSettings
 } from "./firebase-sync.js";
 import { createCalculatorsController } from "./calculators.js";
-import { buildPatientHandover, buildShiftReport, exportPatientsCsv, printClinicalReport } from "./handover.js";
+import { buildPatientHandover, buildShiftReport, exportPatientsCsv, printClinicalReport, printFormattedShiftSheet } from "./handover.js";
+import { createCodeBlueController, playClinicalBeep } from "./code-blue.js";
+import { encodeShiftTransferCode, decodeShiftTransferCode, buildShiftTransferUrl } from "./qr-handoff.js";
+import { ORDER_BUNDLES, QUICK_MED_CHIPS } from "./bundles.js";
 
 // ===================== STATE =====================
 let lang = "ar";
 let uiMode = "simple"; // "simple" | "pro"
 let theme = "light";   // "light" | "dark"
 let viewType = "cards"; // "cards" | "table" (Pro mode)
+let soundAlertsEnabled = false;
+const alertedOverdueIds = new Set();
 
 let patients = [];
 let shiftArchives = [];
@@ -418,6 +423,20 @@ function populateDynamicSelects() {
   document.getElementById("contingencyChips").innerHTML = CONTINGENCY_PRESETS.map((c) =>
     `<button class="order-btn" onclick="ERFlow.applyContingency('${escapeAttr(c[lang])}')">+ ${escapeHtml(c[lang])}</button>`
   ).join("");
+
+  const bundlesEl = document.getElementById("orderBundlesContainer");
+  if (bundlesEl) {
+    bundlesEl.innerHTML = ORDER_BUNDLES.map((b) =>
+      `<button class="bundle-chip" onclick="ERFlow.applyOrderBundle('${b.key}')">${escapeHtml(b.label[lang])}</button>`
+    ).join("");
+  }
+
+  const medsEl = document.getElementById("quickMedsChips");
+  if (medsEl) {
+    medsEl.innerHTML = QUICK_MED_CHIPS.map((m) =>
+      `<button class="med-chip" onclick="ERFlow.logQuickMed('${escapeAttr(m)}')">+ ${escapeHtml(m)}</button>`
+    ).join("");
+  }
 }
 
 function populateComplaintSelects() {
@@ -1273,8 +1292,7 @@ function viewArchiveHandover(id) {
 function printArchiveReport(id) {
   const a = shiftArchives.find((x) => x.id === id);
   if (!a) return;
-  const txt = buildShiftReport(a.patients || [], shiftReportMode, shiftReportLang, getGuideLabelByLang, a.title);
-  printClinicalReport(a.title, txt, shiftReportLang === "en" ? "ltr" : "rtl");
+  printFormattedShiftSheet(a.patients || [], getGuideLabelByLang, lang, a.title);
 }
 
 function exportArchiveCsv(id) {
@@ -1314,10 +1332,64 @@ async function deleteArchive(id) {
   renderArchivesList();
 }
 
-// ===================== CUSTOM DISEASE TEMPLATES =====================
+// ===================== CUSTOM DISEASE TEMPLATES & BUILT-IN GUIDE SEARCH =====================
 function openTemplatesModal() {
   renderCustomTemplatesList();
+  renderBuiltinGuidesBrowser();
   openModal("templatesModal");
+}
+
+function renderBuiltinGuidesBrowser() {
+  const cont = document.getElementById("builtinGuidesList");
+  if (!cont) return;
+  const q = (document.getElementById("builtinGuideSearch")?.value || "").trim().toLowerCase();
+  const entries = Object.entries(BUILTIN_GUIDES).filter(([k, g]) => {
+    if (!q) return true;
+    const blob = [
+      k, g.name?.ar, g.name?.en,
+      ...(g.redFlags?.ar || []), ...(g.redFlags?.en || []),
+      ...(g.orders?.ar || []), ...(g.orders?.en || []),
+      ...(g.ddx || [])
+    ].join(" ").toLowerCase();
+    return blob.includes(q);
+  });
+
+  if (!entries.length) {
+    cont.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted);padding:10px 0;">${lang === "ar" ? "لا توجد نتائج مطابقة" : "No matching guides"}</div>`;
+    return;
+  }
+
+  cont.innerHTML = entries.map(([k, g]) => {
+    const isCustomized = !!customTemplates[k];
+    return `
+      <div class="guide-browser-item">
+        <div>
+          <b>${escapeHtml(g.name[lang] || g.name.ar)}</b>
+          ${isCustomized ? `<span class="chip purple">${lang === "ar" ? "⭐ مخصّص" : "⭐ Customized"}</span>` : ""}
+          <div style="font-size:11px;color:var(--text-muted);">
+            Red Flags: ${(g.redFlags?.[lang] || []).length} • Orders: ${(g.orders?.[lang] || []).length} • DDx: ${(g.ddx || []).length}
+          </div>
+        </div>
+        <button class="btn btn-sm" onclick="ERFlow.customizeBuiltinGuide('${escapeAttr(k)}')">
+          ✏️ ${lang === "ar" ? "تخصيص لمستشفاي" : "Customize"}
+        </button>
+      </div>`;
+  }).join("");
+}
+
+function customizeBuiltinGuide(key) {
+  const src = customTemplates[key] || BUILTIN_GUIDES[key];
+  if (!src) return;
+  document.getElementById("ctEditKey").value = key;
+  document.getElementById("ctNameAr").value = src.name?.ar || "";
+  document.getElementById("ctNameEn").value = src.name?.en || "";
+  document.getElementById("ctRedFlags").value = (src.redFlags?.[lang] || src.redFlags?.ar || []).join("\n");
+  document.getElementById("ctHistory").value = (src.history?.[lang] || src.history?.ar || []).join("\n");
+  document.getElementById("ctExam").value = (src.exam?.[lang] || src.exam?.ar || []).join("\n");
+  document.getElementById("ctDdx").value = (src.ddx || []).join(", ");
+  document.getElementById("ctOrders").value = (src.orders?.[lang] || src.orders?.ar || []).join("\n");
+  document.querySelector("#templatesModal .modal-body")?.scrollTo({ top: 0, behavior: "smooth" });
+  showToast(lang === "ar" ? "تم تحميل الدليل للتعديل وحفظه كبروتوكولك الخاص" : "Loaded guide into editor — save to apply your custom protocol");
 }
 
 function splitLines(txt) {
@@ -1670,6 +1742,132 @@ function openCalcForCurrentPatient() {
   calcs.openCalcForPatient(selectedPatientId);
 }
 
+// ===================== NEW CLINICAL WORKFLOW FEATURES =====================
+const codeBlue = createCodeBlueController({
+  getLang: () => lang,
+  escapeHtml,
+  openModal,
+  copyText,
+  showToast,
+  printText: printClinicalReport,
+  getActivePatient: () => patients.find((x) => x.id === selectedPatientId) || null,
+  appendCalcToPatient
+});
+
+async function applyOrderBundle(bundleKey) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  const b = ORDER_BUNDLES.find((x) => x.key === bundleKey);
+  if (!p || !b) return;
+  p.tasks = p.tasks || [];
+  let added = 0;
+  b.orders.forEach((orderText) => {
+    if (!p.tasks.some((tk) => tk.text === orderText)) {
+      p.tasks.push({ id: "t-" + Date.now() + "-" + Math.floor(Math.random() * 10000), text: orderText, done: false });
+      added++;
+    }
+  });
+  renderDetailTasks(p);
+  renderDetailHandover(p);
+  renderBoard();
+  showToast(lang === "ar" ? `⚡ تمت إضافة ${added} طلبات من ${b.label.ar}` : `⚡ Added ${added} orders from ${b.label.en}`);
+  if (added > 0) await persistPatientChange(p);
+}
+
+async function logQuickMed(medText) {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  const tm = new Date().toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit" });
+  const entry = `[${tm}] ${medText}`;
+  p.givenMeds = p.givenMeds ? `${p.givenMeds}; ${entry}` : entry;
+  const inp = document.getElementById("hGivenMeds");
+  if (inp) inp.value = p.givenMeds;
+  renderDetailHandover(p);
+  showToast(`💊 ${entry}`);
+  await persistPatientChange(p);
+}
+
+function printFormattedShift() {
+  if (!patients.length) { showToast(lang === "ar" ? "لا توجد حالات للطباعة" : "No patients to print"); return; }
+  printFormattedShiftSheet(patients, getGuideLabelByLang, lang, "");
+}
+
+function printActiveReportFormatted() {
+  const list = activeReportPatients || patients;
+  if (!list.length) { showToast(lang === "ar" ? "لا توجد حالات للطباعة" : "No patients to print"); return; }
+  printFormattedShiftSheet(list, getGuideLabelByLang, shiftReportLang === "en" ? "en" : "ar", activeReportTitle);
+}
+
+function copyShiftTransferLink() {
+  const list = activeReportPatients || patients;
+  if (!list.length) { showToast(lang === "ar" ? "لا توجد حالات للنقل" : "No patients to transfer"); return; }
+  const { url } = buildShiftTransferUrl(list);
+  const ta = document.getElementById("transferCodeInput");
+  if (ta) ta.value = url;
+  copyText(url, lang === "ar" ? "🔗 تم نسخ رابط نقل المناوبة — أرسله للطبيب المستلم!" : "🔗 Shift transfer link copied!");
+}
+
+function copyShiftTransferCode() {
+  const list = activeReportPatients || patients;
+  if (!list.length) { showToast(lang === "ar" ? "لا توجد حالات للنقل" : "No patients to transfer"); return; }
+  const code = encodeShiftTransferCode(list);
+  const ta = document.getElementById("transferCodeInput");
+  if (ta) ta.value = code;
+  copyText(code, lang === "ar" ? "📋 تم نسخ كود نقل المناوبة!" : "📋 Shift transfer code copied!");
+}
+
+async function importShiftTransferFromBox(rawOverride = null) {
+  const raw = rawOverride || document.getElementById("transferCodeInput")?.value || "";
+  if (!raw.trim()) { showToast(lang === "ar" ? "الصق كود أو رابط النقل أولاً" : "Paste a transfer code or link first"); return; }
+  try {
+    const incoming = decodeShiftTransferCode(raw, calcScores);
+    if (!incoming.length) throw new Error("Empty shift");
+    const q = lang === "ar"
+      ? `استيراد ${incoming.length} حالة من المناوبة المستلمة وإضافتها إلى لوحتك؟`
+      : `Import ${incoming.length} handed-over patients onto your board?`;
+    if (!confirm(q)) return;
+    patients = [...incoming, ...patients];
+    await localDB.replaceAllPatients(patients);
+    if (cloudUser) {
+      updateSyncBadge("syncing");
+      cloudUpsertPatients(incoming)
+        .then(() => updateSyncBadge(navigator.onLine ? "connected" : "offline"))
+        .catch(() => updateSyncBadge("error"));
+    }
+    renderBoard();
+    closeModal("reportModal");
+    showToast(lang === "ar" ? `✅ تم استلام ${incoming.length} حالة بنجاح!` : `✅ Imported ${incoming.length} handed-over cases!`);
+  } catch {
+    showToast(lang === "ar" ? "❌ كود أو رابط النقل غير صالح" : "❌ Invalid shift transfer code/link");
+  }
+}
+
+function toggleSoundAlerts() {
+  soundAlertsEnabled = !soundAlertsEnabled;
+  localStorage.setItem("er_flow_sound_alerts", soundAlertsEnabled ? "1" : "0");
+  const btn = document.getElementById("soundToggleBtn");
+  if (btn) btn.textContent = soundAlertsEnabled ? "🔔" : "🔕";
+  if (soundAlertsEnabled) playClinicalBeep("chime");
+  showToast(soundAlertsEnabled
+    ? (lang === "ar" ? "🔔 تم تفعيل التنبيه الصوتي لتأخر الحالات الحرجة" : "🔔 Overdue critical audio alerts ON")
+    : (lang === "ar" ? "🔕 تم إيقاف التنبيهات الصوتية" : "🔕 Audio alerts muted"));
+}
+
+function checkOverdueAudioAlerts() {
+  if (!soundAlertsEnabled) return;
+  const overdueCrit = patients.filter((p) => p.status === "red" && getRemainingMinutes(p) <= 0);
+  let shouldRing = false;
+  overdueCrit.forEach((p) => {
+    if (!alertedOverdueIds.has(p.id)) {
+      alertedOverdueIds.add(p.id);
+      shouldRing = true;
+    }
+  });
+  if (shouldRing) {
+    playClinicalBeep("chime");
+    showToast(lang === "ar" ? `⏰ تنبيه: ${overdueCrit[0].bed} متأخر عن إعادة التقييم!` : `⏰ Alert: ${overdueCrit[0].bed} reassessment overdue!`);
+  }
+}
+
 // ===================== KEYBOARD SHORTCUTS & GLOBAL EVENTS =====================
 document.querySelectorAll(".modal-backdrop").forEach((bd) => {
   bd.addEventListener("click", (e) => { if (e.target === bd) bd.classList.remove("open"); });
@@ -1683,7 +1881,6 @@ document.addEventListener("keydown", (e) => {
     closeSimpleMenu();
     return;
   }
-  // Ignore when typing in inputs
   const tag = (document.activeElement?.tagName || "").toLowerCase();
   if (["input", "textarea", "select"].includes(tag)) return;
   if (document.querySelector(".modal-backdrop.open")) return;
@@ -1692,6 +1889,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "n") { e.preventDefault(); openAddModal(); }
   else if (e.key.toLowerCase() === "c") { e.preventDefault(); calcs.openCalcModal(); }
   else if (e.key.toLowerCase() === "a") { e.preventDefault(); openArchivesModal(); }
+  else if (e.key.toLowerCase() === "b") { e.preventDefault(); codeBlue.open(); }
   else if (e.key.toLowerCase() === "m") { e.preventDefault(); applyUiMode(uiMode === "simple" ? "pro" : "simple", true); }
 });
 
@@ -1704,7 +1902,16 @@ window.addEventListener("offline", () => {
 
 // ===================== BOOTSTRAP =====================
 async function init() {
+  // Register offline PWA service worker safely
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
   await localDB.initAndMigrate();
+
+  soundAlertsEnabled = localStorage.getItem("er_flow_sound_alerts") === "1";
+  const soundBtn = document.getElementById("soundToggleBtn");
+  if (soundBtn) soundBtn.textContent = soundAlertsEnabled ? "🔔" : "🔕";
 
   const prefs = await localDB.getSettings();
   theme = prefs.theme || "light";
@@ -1734,6 +1941,14 @@ async function init() {
   applyUiMode(uiMode, false);
   setLanguage(lang, false);
 
+  // Check if opened via an incoming Shift Transfer link (?handoff=ERFLOW3:...)
+  const urlParams = new URLSearchParams(window.location.search);
+  const handoffParam = urlParams.get("handoff");
+  if (handoffParam && handoffParam.startsWith("ERFLOW3:")) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    setTimeout(() => importShiftTransferFromBox(handoffParam), 400);
+  }
+
   // Initialize Firebase Firestore + Auth (gracefully degrades to IndexedDB-only if offline)
   const fbInfo = await initFirebase();
   if (fbInfo.ready) {
@@ -1742,7 +1957,6 @@ async function init() {
         cloudUser = user;
         updateSyncBadge("syncing");
         renderCloudAuthUI();
-        // Push/merge any offline local items once on sign-in
         try {
           await mergeLocalToCloud({
             patients,
@@ -1778,7 +1992,10 @@ async function init() {
         remoteTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
         await localDB.replaceAllTemplates(remoteTpls);
         populateComplaintSelects();
-        if (document.getElementById("templatesModal").classList.contains("open")) renderCustomTemplatesList();
+        if (document.getElementById("templatesModal").classList.contains("open")) {
+          renderCustomTemplatesList();
+          renderBuiltinGuidesBrowser();
+        }
       },
       onSettingsSnapshot: async (remotePrefs) => {
         if (!remotePrefs) return;
@@ -1799,8 +2016,11 @@ async function init() {
     updateSyncBadge("local");
   }
 
-  // Refresh timers & LOS every 30s
-  setInterval(renderBoard, 30000);
+  // Refresh timers, LOS, and optional overdue alerts every 30s
+  setInterval(() => {
+    renderBoard();
+    checkOverdueAudioAlerts();
+  }, 30000);
 }
 
 // Expose clean global namespace for inline HTML handlers
@@ -1811,6 +2031,7 @@ window.ERFlow = {
   setViewType,
   toggleLanguage,
   toggleDark,
+  toggleSoundAlerts,
   toggleSimpleMenu,
   closeSimpleMenu,
   toggleOptionalAddFields,
@@ -1823,6 +2044,8 @@ window.ERFlow = {
   addVitalReading,
   toggleGuideCheck,
   addOrderToTasks,
+  applyOrderBundle,
+  logQuickMed,
   changeCurrentComplaint,
   updateCurrentField,
   applyContingency,
@@ -1834,6 +2057,11 @@ window.ERFlow = {
   setHandoverMode,
   setHandoverLang,
   printCurrentHandover,
+  printFormattedShift,
+  printActiveReportFormatted,
+  copyShiftTransferLink,
+  copyShiftTransferCode,
+  importShiftTransferFromBox,
   exportShiftReport,
   setShiftReportMode,
   setShiftReportLang,
@@ -1846,6 +2074,8 @@ window.ERFlow = {
   restoreArchive,
   deleteArchive,
   openTemplatesModal,
+  renderBuiltinGuidesBrowser,
+  customizeBuiltinGuide,
   saveCustomTemplate,
   editCustomTemplate,
   deleteCustomTemplate,
@@ -1865,7 +2095,8 @@ window.ERFlow = {
   appendCalcToPatient,
   addCalcOrder,
   renderBoard,
-  calcs
+  calcs,
+  codeBlue
 };
 
 init();

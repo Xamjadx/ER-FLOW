@@ -1,6 +1,6 @@
-// Realistic Hospital Handover Engine + CSV Export + Print/PDF Report
+// Realistic Hospital Handover Engine + CSV Export + Hospital-Grade A4 Print/PDF Shift Sheet
 import { DISPOSITIONS, CONSULT_TEAMS, STATUS_META } from "./i18n.js";
-import { getLatestVitals } from "./scoring.js";
+import { getLatestVitals, computeShiftAnalytics } from "./scoring.js";
 
 export function getVitalsTrendPhrase(p, outLang) {
   const hist = p.vitalsHistory || [];
@@ -167,7 +167,6 @@ export function exportPatientsCsv(patientsList, getGuideLabelByLang, filenamePre
     ].map(esc).join(",");
   });
 
-  // UTF-8 BOM ensures Excel opens Arabic properly
   const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
@@ -176,30 +175,179 @@ export function exportPatientsCsv(patientsList, getGuideLabelByLang, filenamePre
   a.click();
 }
 
+function escHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
+
+// Hospital-Grade Formatted A4 Shift Print Sheet (Patients table + action checklists + sign-off)
+export function printFormattedShiftSheet(patientsList, getGuideLabelByLang, lang = "ar", customTitle = "") {
+  const sorted = [...(patientsList || [])].sort((a, b) => (STATUS_META[a.status]?.order || 9) - (STATUS_META[b.status]?.order || 9));
+  const stats = computeShiftAnalytics(sorted);
+  const isAr = lang === "ar";
+  const dir = isAr ? "rtl" : "ltr";
+  const nowStr = new Date().toLocaleString(isAr ? "ar-SA" : "en-US", { dateStyle: "medium", timeStyle: "short" });
+  const title = customTitle || (isAr ? "ورقة تسليم مناوبة قسم الطوارئ" : "Emergency Department Shift Handover Sheet");
+
+  const statusColor = { red: "#dc2626", yellow: "#d97706", green: "#059669", gray: "#64748b" };
+  const statusLabel = isAr
+    ? { red: "حرج (أحمر)", yellow: "متوسط (أصفر)", green: "متحسن (أخضر)", gray: "مستقر (رمادي)" }
+    : { red: "CRITICAL", yellow: "URGENT", green: "IMPROVING", gray: "STABLE" };
+
+  const cardsHtml = sorted.map((p, idx) => {
+    const lv = getLatestVitals(p);
+    const dispObj = DISPOSITIONS.find((d) => d.key === p.disposition) || DISPOSITIONS[0];
+    const teamObj = CONSULT_TEAMS.find((c) => c.key === p.consultTeam) || CONSULT_TEAMS[0];
+    const pending = (p.tasks || []).filter((tk) => !tk.done);
+    const done = (p.tasks || []).filter((tk) => tk.done);
+    const comp = getGuideLabelByLang(p, isAr ? "ar" : "en");
+    const col = statusColor[p.status] || "#64748b";
+
+    return `
+      <div class="pt-card" style="border-${isAr ? "right" : "left"}: 6px solid ${col};">
+        <div class="pt-head">
+          <div>
+            <span class="pt-num">#${idx + 1}</span>
+            <strong class="pt-bed">${escHtml(p.bed)}</strong>
+            <span class="pt-demo">(${escHtml(p.sex)}/${escHtml(String(p.age || "?"))})</span>
+            <span class="pt-badge" style="background:${col};">${statusLabel[p.status] || p.status}</span>
+          </div>
+          <div class="pt-dispo">
+            ${escHtml(dispObj[isAr ? "ar" : "en"])}${p.consultTeam && p.consultTeam !== "none" ? ` • <b>${escHtml(teamObj[isAr ? "ar" : "en"])}</b>` : ""}
+          </div>
+        </div>
+
+        <div class="pt-complaint">
+          <b>${isAr ? "الشكوى:" : "Complaint:"}</b> ${escHtml(comp)}
+          ${p.workingDx ? ` &nbsp;|&nbsp; <b>Working Dx:</b> <span style="color:#5b21b6;">${escHtml(p.workingDx)}</span>` : ""}
+        </div>
+
+        ${lv ? `
+        <div class="pt-vitals" dir="ltr">
+          <span><b>BP:</b> ${lv.sbp || "-"}/${lv.dbp || "-"}${lv.map != null ? ` (MAP ${lv.map})` : ""}</span>
+          <span><b>HR:</b> ${lv.hr || "-"}${lv.shockIndex != null ? ` (SI ${lv.shockIndex.toFixed(2)})` : ""}</span>
+          <span><b>RR:</b> ${lv.rr || "-"}</span>
+          <span><b>SpO2:</b> ${lv.spo2 || "-"}%${lv.o2 === "yes" ? " O2" : " RA"}</span>
+          <span><b>Temp:</b> ${lv.temp || "-"}°C</span>
+          <span><b>AVPU:</b> ${lv.avpu || "A"}</span>
+          <span><b>NEWS2:</b> ${lv.news2}</span>
+          <span><b>qSOFA:</b> ${lv.qsofa}</span>
+        </div>` : `<div class="pt-muted">${isAr ? "لا توجد علامات حيوية مسجلة" : "No vitals documented"}</div>`}
+
+        <div class="pt-grid">
+          <div>
+            ${p.notes ? `<div><b>${isAr ? "الخلفية والملاحظات:" : "PMH / Notes:"}</b> ${escHtml(p.notes)}</div>` : ""}
+            ${p.givenMeds ? `<div><b>${isAr ? "الأدوية والتدخلات:" : "Meds / Interventions:"}</b> ${escHtml(p.givenMeds)}</div>` : ""}
+            ${p.contingency ? `<div class="pt-cont"><b>⚠️ ${isAr ? "خطة الطوارئ (If-Then):" : "Contingency:"}</b> ${escHtml(p.contingency)}</div>` : ""}
+          </div>
+          <div>
+            <b>${isAr ? "المهام المعلقة (Action List):" : "Pending Action List:"}</b>
+            ${pending.length
+              ? `<ul class="pt-tasks">${pending.map((tk) => `<li>☐ ${escHtml(tk.text)}</li>`).join("")}</ul>`
+              : `<div class="pt-muted">${isAr ? "لا توجد مهام معلقة" : "None pending"}</div>`}
+            ${done.length ? `<div class="pt-muted" style="margin-top:4px;">✔ ${isAr ? "مكتمل:" : "Done:"} ${done.map((tk) => escHtml(tk.text)).join(" • ")}</div>` : ""}
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+
+  const win = window.open("", "_blank", "width=980,height=780");
+  if (!win) { window.print(); return; }
+
+  win.document.write(`<!DOCTYPE html>
+<html lang="${lang}" dir="${dir}">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escHtml(title)}</title>
+  <style>
+    @page { size: A4; margin: 12mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif; color: #0f172a; background: #fff; font-size: 12px; line-height: 1.5; padding: 14px; }
+    .hdr { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2.5px solid #0f172a; padding-bottom: 10px; margin-bottom: 12px; gap: 12px; }
+    .hdr h1 { font-size: 18px; font-weight: 900; }
+    .hdr small { color: #475569; font-size: 11px; display: block; margin-top: 2px; }
+    .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 14px; }
+    .kpi { border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 8px; text-align: center; background: #f8fafc; }
+    .kpi b { font-size: 16px; display: block; }
+    .kpi span { font-size: 10px; color: #475569; }
+    .pt-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 11px; margin-bottom: 10px; page-break-inside: avoid; }
+    .pt-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 5px; }
+    .pt-num { color: #64748b; font-weight: 800; margin-inline-end: 4px; }
+    .pt-bed { font-size: 14px; }
+    .pt-demo { color: #475569; font-weight: 700; margin-inline: 4px; }
+    .pt-badge { color: #fff; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800; }
+    .pt-dispo { font-size: 11px; color: #334155; }
+    .pt-complaint { margin-bottom: 6px; font-size: 12px; }
+    .pt-vitals { display: flex; flex-wrap: wrap; gap: 10px; background: #f1f5f9; border-radius: 6px; padding: 5px 8px; margin-bottom: 7px; font-size: 11px; }
+    .pt-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px; font-size: 11.5px; }
+    .pt-tasks { list-style: none; margin-top: 3px; }
+    .pt-tasks li { margin-bottom: 2px; }
+    .pt-cont { margin-top: 4px; padding: 4px 7px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 5px; color: #991b1b; }
+    .pt-muted { color: #64748b; font-size: 11px; }
+    .sign-row { margin-top: 18px; padding-top: 12px; border-top: 1.5px dashed #94a3b8; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; font-size: 11px; color: #334155; page-break-inside: avoid; }
+    .sign-line { border-bottom: 1px solid #475569; height: 22px; margin-top: 4px; }
+    .no-print { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 10px; }
+    .no-print button { padding: 7px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #2563eb; color: #fff; font-weight: 700; cursor: pointer; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button onclick="window.print()">🖨️ ${isAr ? "طباعة / حفظ PDF" : "Print / Save PDF"}</button>
+  </div>
+  <div class="hdr">
+    <div>
+      <h1>⚡ ${escHtml(title)}</h1>
+      <small>ER-Flow Command • ${isAr ? "وثيقة تسليم إكلينيكي بدون بيانات تعريفية شخصية (Zero-PHI)" : "De-identified Clinical Handover Sheet (Zero-PHI)"}</small>
+    </div>
+    <div style="text-align:${isAr ? "left" : "right"};font-size:11.5px;">
+      <b>${nowStr}</b><br/>
+      <span>${isAr ? "إجمالي الحالات:" : "Total Cases:"} ${sorted.length}</span>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><b>${stats.counts.all}</b><span>${isAr ? "الإجمالي" : "Total"}</span></div>
+    <div class="kpi"><b style="color:#dc2626;">${stats.counts.red}</b><span>${isAr ? "حرج" : "Critical"}</span></div>
+    <div class="kpi"><b style="color:#d97706;">${stats.counts.yellow}</b><span>${isAr ? "متوسط" : "Urgent"}</span></div>
+    <div class="kpi"><b style="color:#059669;">${stats.counts.green}</b><span>${isAr ? "متحسن" : "Improving"}</span></div>
+    <div class="kpi"><b>${stats.avgNews2}</b><span>Mean NEWS2</span></div>
+    <div class="kpi"><b>${stats.pendingTasks}</b><span>${isAr ? "مهام معلقة" : "Pending Tasks"}</span></div>
+  </div>
+
+  ${cardsHtml || `<div style="text-align:center;padding:30px;color:#64748b;">${isAr ? "لا توجد حالات للطباعة" : "No patients to print"}</div>`}
+
+  <div class="sign-row">
+    <div>${isAr ? "الطبيب المُسلِّم (Outgoing MD):" : "Outgoing Clinician:"}<div class="sign-line"></div></div>
+    <div>${isAr ? "الطبيب المُستلِم (Incoming MD):" : "Incoming Clinician:"}<div class="sign-line"></div></div>
+    <div>${isAr ? "وقت التسليم (Handover Time):" : "Handover Time:"}<div class="sign-line"></div></div>
+  </div>
+</body>
+</html>`);
+  win.document.close();
+}
+
 export function printClinicalReport(title, bodyText, dir = "rtl") {
   const win = window.open("", "_blank", "width=900,height=720");
-  if (!win) {
-    window.print();
-    return;
-  }
-  const safe = String(bodyText || "").replace(/[&<>]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[m]));
+  if (!win) { window.print(); return; }
+  const safe = escHtml(bodyText);
   win.document.write(`<!DOCTYPE html>
 <html dir="${dir}">
 <head>
   <meta charset="UTF-8" />
-  <title>${title}</title>
+  <title>${escHtml(title)}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif; padding: 28px; color: #0f172a; line-height: 1.7; }
+    @page { size: A4; margin: 14mm; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif; padding: 24px; color: #0f172a; line-height: 1.7; }
     h1 { font-size: 18px; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 16px; }
-    pre { white-space: pre-wrap; font-family: inherit; font-size: 13.5px; }
+    pre { white-space: pre-wrap; font-family: inherit; font-size: 13px; }
     .meta { font-size: 11px; color: #64748b; margin-top: 24px; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
-    @media print { body { padding: 12px; } }
+    @media print { body { padding: 0; } }
   </style>
 </head>
 <body>
-  <h1>⚡ ${title}</h1>
+  <h1>⚡ ${escHtml(title)}</h1>
   <pre>${safe}</pre>
-  <div class="meta">ER-Flow Command • De-identified Clinical Handover Report (No PHI)</div>
+  <div class="meta">ER-Flow Command • De-identified Clinical Handover Report (Zero-PHI)</div>
   <script>window.onload = function(){ window.print(); };</script>
 </body>
 </html>`);

@@ -9,6 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="ER-Flow Command" />
   <title>نبض الطوارئ | ER-Flow Command</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M8 34h12l6-16 8 30 6-14h16' fill='none' stroke='%23ef4444' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body class="mode-simple">
@@ -41,6 +42,7 @@
       </button>
 
       <!-- Pro Mode Direct Buttons -->
+      <button class="btn btn-sm btn-danger pro-only" onclick="ERFlow.codeBlue.open()" data-i18n="btnCodeBlue">🚨 Code Blue</button>
       <button class="btn btn-sm btn-purple pro-only" onclick="ERFlow.calcs.openCalcModal()" data-i18n="btnCalcsTop">🧮 الحاسبات</button>
       <button class="btn btn-sm pro-only" onclick="ERFlow.openArchivesModal()" data-i18n="btnArchivesTop">📦 الأرشيف</button>
       <button class="btn btn-sm pro-only" onclick="ERFlow.openTemplatesModal()" data-i18n="btnTemplates">📚 القوالب</button>
@@ -50,15 +52,18 @@
       <div class="dropdown-wrap simple-only">
         <button class="btn btn-sm" onclick="ERFlow.toggleSimpleMenu(event)" data-i18n="btnMoreMenu">⋯ أدوات</button>
         <div id="simpleToolsMenu" class="dropdown-menu">
+          <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.codeBlue.open()" data-i18n="btnCodeBlue">🚨 Code Blue</button>
+          <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.printFormattedShift()" data-i18n="btnPrintShift">🖨️ طباعة المناوبة</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.exportShiftReport()" data-i18n="btnShiftHandover">🎙️ تسليم المناوبة</button>
-          <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.calcs.openCalcModal()" data-i18n="btnCalcsToolbar">🧮 الحاسبات السريرية (8)</button>
+          <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.calcs.openCalcModal()" data-i18n="btnCalcsToolbar">🧮 الحاسبات السريرية (12)</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.openArchivesModal()" data-i18n="btnArchivesTop">📦 الأرشيف</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.openTemplatesModal()" data-i18n="btnTemplates">📚 القوالب</button>
           <button class="dropdown-item" onclick="ERFlow.closeSimpleMenu(); ERFlow.clearDemoOrReset()" data-i18n="btnNewShift">🧹 مناوبة جديدة</button>
         </div>
       </div>
 
-      <!-- Language & Theme -->
+      <!-- Sound Alert, Language & Theme -->
+      <button id="soundToggleBtn" class="btn btn-sm" onclick="ERFlow.toggleSoundAlerts()" title="Overdue Audio Alerts">🔕</button>
       <button id="langToggleBtn" class="lang-chip" onclick="ERFlow.toggleLanguage()" title="Switch Language">EN</button>
       <button class="btn btn-sm" onclick="ERFlow.toggleDark()" id="darkBtn" title="Theme">🌙</button>
       <button class="btn btn-primary btn-sm" onclick="ERFlow.openAddModal()" data-i18n="btnAddTop">+ مريض</button>
@@ -95,6 +100,7 @@
         <button id="viewCardsBtn" class="active" onclick="ERFlow.setViewType('cards')" data-i18n="viewCards">بطاقات</button>
         <button id="viewTableBtn" onclick="ERFlow.setViewType('table')" data-i18n="viewTable">جدول</button>
       </div>
+      <button class="btn btn-sm btn-primary pro-only" onclick="ERFlow.printFormattedShift()" data-i18n="btnPrintShift">🖨️ طباعة المناوبة</button>
       <button class="btn btn-sm pro-only" onclick="ERFlow.exportCurrentCsv()" data-i18n="btnExportCsv">📊 CSV</button>
       <button class="btn btn-sm pro-only" onclick="ERFlow.clearDemoOrReset()" data-i18n="btnNewShift">🧹 مناوبة جديدة</button>
     </section>
@@ -309,6 +315,10 @@
 
         <!-- Tab 3: Tasks -->
         <div id="tabTasks" class="tab-pane">
+          <div class="guide-section" style="margin-bottom:10px;">
+            <h4 data-i18n="secOrderBundles">⚡ حزم بروتوكولات الطوارئ (إضافة بضغطة واحدة)</h4>
+            <div class="orders-wrap" id="orderBundlesContainer"></div>
+          </div>
           <div style="display:flex;gap:8px;margin-bottom:12px;">
             <input id="newTaskInput" class="search-input" onkeydown="if(event.key==='Enter') ERFlow.addTaskToCurrent()" />
             <button class="btn btn-primary" onclick="ERFlow.addTaskToCurrent()" data-i18n="btnAddTask">+ إضافة</button>
@@ -333,6 +343,10 @@
                 <label data-i18n="lblGivenMeds">أهم ما أُعطي للمريض (IV / Meds)</label>
                 <input id="hGivenMeds" oninput="ERFlow.updateCurrentField('givenMeds', this.value)" />
               </div>
+            </div>
+            <div style="margin-bottom:10px;">
+              <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:5px;" data-i18n="secQuickMeds">💊 تسجيل دواء سريع بالوقت (يُضاف تلقائياً للتسليم)</div>
+              <div class="orders-wrap" id="quickMedsChips"></div>
             </div>
             <div class="field" style="margin-bottom:8px;">
               <label data-i18n="lblContingency">خطة الطوارئ والمتابعة («إذا حدث كذا، افعل كذا»)</label>
@@ -382,6 +396,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-primary" onclick="ERFlow.archiveCurrentShift(false)" data-i18n="btnArchiveNow">📦 أرشفة المناوبة الآن</button>
             <button class="btn btn-success" onclick="ERFlow.archiveCurrentShift(true)" data-i18n="btnArchiveAndClear">📦 أرشفة + بدء مناوبة جديدة</button>
+            <button class="btn" onclick="ERFlow.printFormattedShift()" data-i18n="btnPrintFormatted">🖨️ ورقة مستشفى منسّقة (A4)</button>
             <button class="btn" onclick="ERFlow.exportCurrentCsv()" data-i18n="btnExportCsv">📊 تصدير CSV (Excel)</button>
           </div>
         </div>
@@ -431,6 +446,11 @@
           <h4><span data-i18n="tplMyList">🗂️ أمراضك وقوالبك المضافة</span> (<span id="customCountSpan">0</span>)</h4>
           <div id="customTemplatesList"></div>
         </div>
+        <div class="guide-section">
+          <h4 data-i18n="secBuiltinGuides">🔎 تصفح وتخصيص الأدلة السريرية الـ 25 (لبروتوكول مستشفاك)</h4>
+          <input id="builtinGuideSearch" class="search-input" style="width:100%;margin-bottom:8px;" placeholder="🔍 ابحث داخل الأدلة الـ 25 (علامات خطر / طلبات / اسم المرض)..." oninput="ERFlow.renderBuiltinGuidesBrowser()" />
+          <div id="builtinGuidesList" style="max-height:260px;overflow-y:auto;"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -473,7 +493,7 @@
 
   <!-- ===================== FULL SHIFT HANDOVER MODAL ===================== -->
   <div id="reportModal" class="modal-backdrop">
-    <div class="modal" style="max-width:780px;">
+    <div class="modal" style="max-width:800px;">
       <div class="modal-header">
         <h2 id="reportModalHeading" data-i18n="reportModalTitle">🎙️ تسليم المناوبة الكامل (Hospital Shift Handover)</h2>
         <button class="btn btn-sm" onclick="ERFlow.closeModal('reportModal')">✕</button>
@@ -489,10 +509,22 @@
             <button class="seg-btn" data-slang="en" onclick="ERFlow.setShiftReportLang('en')">English Only</button>
           </div>
         </div>
-        <textarea id="shiftReportText" class="sbar-box" style="min-height:360px;" readonly></textarea>
+        <textarea id="shiftReportText" class="sbar-box" style="min-height:300px;" readonly></textarea>
+
+        <!-- Instant Shift Transfer (Zero-PHI Link / Code) -->
+        <div class="transfer-box">
+          <div style="font-size:13px;font-weight:800;margin-bottom:6px;" data-i18n="secShiftTransfer">📲 نقل المناوبة لطبيب آخر (رابط / كود فوري بدون بيانات شخصية)</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <button class="btn btn-sm btn-primary" onclick="ERFlow.copyShiftTransferLink()" data-i18n="btnCopyTransferLink">🔗 نسخ رابط نقل المناوبة</button>
+            <button class="btn btn-sm" onclick="ERFlow.copyShiftTransferCode()" data-i18n="btnCopyTransferCode">📋 نسخ كود النقل</button>
+            <button class="btn btn-sm btn-success" onclick="ERFlow.importShiftTransferFromBox()" data-i18n="btnImportTransfer">⬇️ استيراد مناوبة من كود/رابط</button>
+          </div>
+          <textarea id="transferCodeInput" class="transfer-code-ta" placeholder="ERFLOW3:... (الصق هنا كود أو رابط مناوبة مستلمة من زميلك ثم اضغط استيراد)"></textarea>
+        </div>
       </div>
       <div class="modal-footer">
-        <button class="btn" onclick="ERFlow.printShiftReport()" data-i18n="btnPrintReport">🖨️ طباعة / حفظ PDF</button>
+        <button class="btn btn-success" onclick="ERFlow.printActiveReportFormatted()" data-i18n="btnPrintFormatted">🖨️ ورقة مستشفى منسّقة (A4)</button>
+        <button class="btn" onclick="ERFlow.printShiftReport()" data-i18n="btnPrintReport">🖨️ طباعة نص التسليم</button>
         <button class="btn btn-primary" onclick="ERFlow.copyText(document.getElementById('shiftReportText').value, ERFlow.t('toastCopiedReport'))" data-i18n="btnCopyReport">📋 نسخ تسليم المناوبة</button>
         <button class="btn" onclick="ERFlow.closeModal('reportModal')" data-i18n="btnClose">إغلاق</button>
       </div>
@@ -518,8 +550,12 @@
           <button class="tab-btn" data-ctab="cTabPerc" onclick="ERFlow.calcs.switchCalcTab('cTabPerc', this)">✅ PERC</button>
           <button class="tab-btn" data-ctab="cTabWellsDvt" onclick="ERFlow.calcs.switchCalcTab('cTabWellsDvt', this)">🦵 Wells DVT</button>
           <button class="tab-btn" data-ctab="cTabGcs" onclick="ERFlow.calcs.switchCalcTab('cTabGcs', this)">🧠 GCS</button>
+          <button class="tab-btn" data-ctab="cTabNihss" onclick="ERFlow.calcs.switchCalcTab('cTabNihss', this)">⚡ NIHSS</button>
           <button class="tab-btn" data-ctab="cTabCurb65" onclick="ERFlow.calcs.switchCalcTab('cTabCurb65', this)">🫁 CURB-65</button>
+          <button class="tab-btn" data-ctab="cTabChads" onclick="ERFlow.calcs.switchCalcTab('cTabChads', this)">💓 CHA2DS2-VASc</button>
           <button class="tab-btn" data-ctab="cTabAnionGap" onclick="ERFlow.calcs.switchCalcTab('cTabAnionGap', this)">🧪 Anion Gap / Na+</button>
+          <button class="tab-btn" data-ctab="cTabParkland" onclick="ERFlow.calcs.switchCalcTab('cTabParkland', this)">🔥 Parkland</button>
+          <button class="tab-btn" data-ctab="cTabPecarn" onclick="ERFlow.calcs.switchCalcTab('cTabPecarn', this)">🧒 PECARN</button>
           <button class="tab-btn" data-ctab="cTabPeds" onclick="ERFlow.calcs.switchCalcTab('cTabPeds', this)" data-i18n="tabCalcPeds">👶 جرعات الأطفال</button>
         </div>
 
@@ -568,7 +604,16 @@
           </div>
         </div>
 
-        <!-- 6. CURB-65 -->
+        <!-- 6. Rapid NIHSS -->
+        <div id="cTabNihss" class="tab-pane">
+          <div id="nihssResultBox" class="calc-result-card"></div>
+          <div id="nihssContainer"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+            <button class="btn btn-sm" onclick="ERFlow.calcs.resetNihss()" data-i18n="btnCalcReset">↺ تصفير الحاسبة</button>
+          </div>
+        </div>
+
+        <!-- 7. CURB-65 -->
         <div id="cTabCurb65" class="tab-pane">
           <div id="curbResultBox" class="calc-result-card"></div>
           <div id="curbContainer"></div>
@@ -577,7 +622,16 @@
           </div>
         </div>
 
-        <!-- 7. Anion Gap / Corrected Na+ & Ca+ -->
+        <!-- 8. CHA2DS2-VASc -->
+        <div id="cTabChads" class="tab-pane">
+          <div id="chadsResultBox" class="calc-result-card"></div>
+          <div id="chadsContainer"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+            <button class="btn btn-sm" onclick="ERFlow.calcs.resetChads()" data-i18n="btnCalcReset">↺ تصفير الحاسبة</button>
+          </div>
+        </div>
+
+        <!-- 9. Anion Gap / Corrected Na+ & Ca+ -->
         <div id="cTabAnionGap" class="tab-pane">
           <div class="guide-section">
             <h4>🧪 Anion Gap • Delta-Delta • Corrected Na+ • Corrected Ca+</h4>
@@ -596,7 +650,32 @@
           </div>
         </div>
 
-        <!-- 8. Pediatric Dosing -->
+        <!-- 10. Parkland Burn Formula -->
+        <div id="cTabParkland" class="tab-pane">
+          <div class="guide-section">
+            <h4>🔥 Parkland Burn Fluid Resuscitation (4 mL × kg × %TBSA)</h4>
+            <div class="form-grid">
+              <div class="field"><label>Weight (kg) *</label><input id="pkWeight" type="number" step="1" min="1" placeholder="70" oninput="ERFlow.calcs.renderParkland()" /></div>
+              <div class="field"><label>Burn %TBSA (2nd & 3rd deg) *</label><input id="pkTbsa" type="number" step="1" min="1" max="100" placeholder="25" oninput="ERFlow.calcs.renderParkland()" /></div>
+              <div class="field"><label>Hours Since Burn (0–7h)</label><input id="pkHoursSince" type="number" step="0.5" min="0" max="7.5" value="0" oninput="ERFlow.calcs.renderParkland()" /></div>
+            </div>
+          </div>
+          <div id="parklandOutput"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+            <button class="btn btn-sm" onclick="ERFlow.calcs.resetParkland()" data-i18n="btnCalcReset">↺ تصفير الحاسبة</button>
+          </div>
+        </div>
+
+        <!-- 11. PECARN Pediatric Head Trauma -->
+        <div id="cTabPecarn" class="tab-pane">
+          <div id="pecarnResultBox" class="calc-result-card"></div>
+          <div id="pecarnContainer"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+            <button class="btn btn-sm" onclick="ERFlow.calcs.resetPecarn()" data-i18n="btnCalcReset">↺ تصفير الحاسبة</button>
+          </div>
+        </div>
+
+        <!-- 12. Pediatric Dosing -->
         <div id="cTabPeds" class="tab-pane">
           <div class="guide-section">
             <h4 data-i18n="pedsInputTitle">⚖️ وزن الطفل (أو تقدير الوزن السريع بالعمر — APLS)</h4>
@@ -626,6 +705,17 @@
           <div class="calc-disclaimer" data-i18n="pedsDisclaimer"></div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ===================== CODE BLUE / CPR COMMAND TIMER MODAL ===================== -->
+  <div id="codeBlueModal" class="modal-backdrop">
+    <div class="modal" style="max-width:820px;">
+      <div class="modal-header" style="background:var(--red-bg);border-color:var(--red-border);">
+        <h2 style="color:var(--red);">🚨 Code Blue / CPR Command Timer</h2>
+        <button class="btn btn-sm" onclick="ERFlow.closeModal('codeBlueModal')">✕</button>
+      </div>
+      <div class="modal-body" id="codeBlueBody"></div>
     </div>
   </div>
 
