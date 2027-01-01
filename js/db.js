@@ -2,7 +2,7 @@
 // Automatically migrates legacy localStorage data from v2 on first run.
 
 const DB_NAME = "ERFlowCommandDB";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const LEGACY_KEYS = {
   patients: "er_flow_patients_v2",
@@ -34,6 +34,10 @@ function openDB() {
       }
       if (!db.objectStoreNames.contains("settings")) {
         db.createObjectStore("settings", { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains("labAttachments")) {
+        const labStore = db.createObjectStore("labAttachments", { keyPath: "id" });
+        labStore.createIndex("byPatient", "patientId", { unique: false });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -223,5 +227,26 @@ export const localDB = {
   },
   async setInitializedDemoFlag() {
     try { await runTx("settings", "readwrite", (s) => s.put({ id: "demo_seeded", done: true })); } catch {}
+  },
+
+  // Lab Photo Attachments (stored strictly locally in IndexedDB, never sent to Firestore)
+  async saveLabAttachment(att) {
+    try { await runTx("labAttachments", "readwrite", (s) => s.put(att)); } catch (e) { console.error(e); }
+  },
+  async getLabAttachment(id) {
+    try { return await getOne("labAttachments", id); } catch { return null; }
+  },
+  async deleteLabAttachment(id) {
+    try { await runTx("labAttachments", "readwrite", (s) => s.delete(id)); } catch (e) { console.error(e); }
+  },
+  async deleteLabAttachmentsForPatient(patientId) {
+    try {
+      const all = await getAll("labAttachments");
+      const toDelete = all.filter((a) => a.patientId === patientId);
+      if (!toDelete.length) return;
+      await runTx("labAttachments", "readwrite", (s) => {
+        toDelete.forEach((a) => s.delete(a.id));
+      });
+    } catch (e) { console.error(e); }
   }
 };

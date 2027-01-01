@@ -23,7 +23,8 @@
         "notes": { "type": "string", "maxLength": 5000 },
         "vitalsHistory": { "type": "array" },
         "checkedItems": { "type": "array" },
-        "tasks": { "type": "array" }
+        "tasks": { "type": "array" },
+        "labs": { "type": "array", "description": "Up to 30 structured clinical lab panels (without raw photos)." }
       },
       "required": ["ownerId", "bed", "sex", "status", "complaint", "intervalMin", "createdAt", "updatedAt"]
     },

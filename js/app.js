@@ -28,6 +28,8 @@ import { createCodeBlueController, playClinicalBeep } from "./code-blue.js";
 import { encodeShiftTransferCode, decodeShiftTransferCode, buildShiftTransferUrl } from "./qr-handoff.js";
 import { ORDER_BUNDLES, QUICK_MED_CHIPS } from "./bundles.js";
 import { createSmartIntakeController } from "./smart-intake-ui.js";
+import { createLabsController } from "./labs-ui.js";
+import { getAbnormalLabsFromPatient, formatLabFlagArrow } from "./labs.js";
 
 // ===================== STATE =====================
 let lang = "ar";
@@ -255,6 +257,7 @@ async function persistPatientChange(p) {
 
 async function persistPatientDelete(id) {
   await localDB.deletePatient(id);
+  await localDB.deleteLabAttachmentsForPatient(id);
   if (cloudUser) {
     updateSyncBadge("syncing");
     cloudDeletePatient(id)
@@ -588,6 +591,15 @@ function renderNBA(sorted) {
   btn.onclick = () => openDetailModal(top.id);
 }
 
+function renderAbnormalLabChips(p, maxCount = 2) {
+  const abn = getAbnormalLabsFromPatient(p);
+  if (!abn.length) return "";
+  return abn.slice(0, maxCount).map((it) => {
+    const cls = (it.status === "crit_high" || it.status === "crit_low" || it.status === "high") ? "red" : "blue";
+    return `<span class="chip ${cls}" style="cursor:pointer;" onclick="event.stopPropagation(); ERFlow.openDetailModal('${p.id}','tabLabs')">🧪 ${escapeHtml(it.name)} ${escapeHtml(it.value)} ${formatLabFlagArrow(it.status)}</span>`;
+  }).join("");
+}
+
 // Clean, ultra-scannable card for Simple Mode
 function renderSimpleCard(p) {
   const lv = getLatestVitals(p);
@@ -640,9 +652,11 @@ function renderSimpleCard(p) {
         ${timerHtml}
         ${pendingCount ? `<span class="chip">📌 ${pendingCount}</span>` : ""}
         ${lv?.shockIndex >= 0.9 ? `<span class="chip ${lv.shockIndex >= 1.0 ? "red" : "yellow"}">SI ${lv.shockIndex.toFixed(2)}</span>` : ""}
+        ${renderAbnormalLabChips(p, 2)}
       </div>
       <div style="display:flex;gap:5px;">
         <button class="btn btn-primary btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">${t("btnCardVitals")}</button>
+        <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabLabs')">${t("btnCardLabs")}</button>
         <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabHandover')">${t("btnCardHandover")}</button>
       </div>
     </div>
@@ -724,7 +738,8 @@ function renderProCard(p) {
       ${lv.map != null ? `<span class="chip ${mapChipClass}">MAP: ${lv.map}</span>` : ""}
       ${lv.shockIndex != null ? `<span class="chip ${siChipClass}">SI: ${lv.shockIndex.toFixed(2)}</span>` : ""}
       ${(lv.alerts || []).slice(0, 2).map((a) => `<span class="chip ${a.level}">${escapeHtml(getAlertText(a))}</span>`).join("")}
-    </div>` : `<div style="font-size:12px;color:var(--text-muted);">${t("noVitalsYet")}</div>`}
+      ${renderAbnormalLabChips(p, 2)}
+    </div>` : `<div style="font-size:12px;color:var(--text-muted);">${t("noVitalsYet")}</div>${renderAbnormalLabChips(p, 2) ? `<div class="chips-row">${renderAbnormalLabChips(p, 2)}</div>` : ""}`}
 
     ${suggestionHtml}
 
@@ -735,6 +750,7 @@ function renderProCard(p) {
 
     <div class="card-footer">
       <button class="btn btn-primary btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabVitals')">${t("btnCardVitals")}</button>
+      <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabLabs')">${t("btnCardLabs")}</button>
       <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabGuide')">${t("btnCardGuide")}</button>
       <button class="btn btn-sm" onclick="ERFlow.openDetailModal('${p.id}','tabHandover')">${t("btnCardHandover")}</button>
     </div>
@@ -865,7 +881,7 @@ async function saveNewPatient() {
     createdAt: now, updatedAt: now,
     notes: document.getElementById("fNotes").value.trim(),
     vitalsHistory: hasVitals ? [v] : [],
-    checkedItems: [], tasks: []
+    checkedItems: [], tasks: [], labs: []
   };
 
   patients.unshift(newP);
@@ -882,7 +898,7 @@ function openDetailModal(id, initialTab = "tabVitals") {
   if (!p) return;
   refreshDetailModalContent(p);
   const tabBtns = document.querySelectorAll("#detailModal .tab-btn");
-  const mapIdx = { tabVitals: 0, tabGuide: 1, tabTasks: 2, tabHandover: 3 };
+  const mapIdx = { tabVitals: 0, tabLabs: 1, tabGuide: 2, tabTasks: 3, tabHandover: 4 };
   switchTab(initialTab, tabBtns[mapIdx[initialTab] || 0]);
   openModal("detailModal");
 }
@@ -915,6 +931,7 @@ function refreshDetailModalContent(p) {
   document.getElementById("nvRbs").value = lv?.rbs || "";
 
   renderDetailVitals(p);
+  labsCtrl.renderTab(p);
   renderDetailGuide(p);
   renderDetailTasks(p);
   renderDetailHandover(p);
@@ -1923,7 +1940,8 @@ async function commitSmartPatients(selectedDrafts, mergeByBed = true) {
         notes: d.notes || "",
         vitalsHistory: d.vitals ? [{ ...d.vitals, ts: now + i }] : [],
         checkedItems: [],
-        tasks: Array.isArray(d.tasks) ? d.tasks : []
+        tasks: Array.isArray(d.tasks) ? d.tasks : [],
+        labs: []
       };
       patients.unshift(newP);
       touchedPatients.push(newP);
@@ -1952,6 +1970,37 @@ const smartIntake = createSmartIntakeController({
   getAllGuides,
   getPatients: () => patients,
   commitSmartPatients
+});
+
+const labsCtrl = createLabsController({
+  getLang: () => lang,
+  escapeHtml,
+  openModal,
+  copyText,
+  showToast,
+  getActivePatient: () => patients.find((x) => x.id === selectedPatientId) || null,
+  onPatientLabsUpdated: async (p) => {
+    renderDetailHandover(p);
+    renderBoard();
+    await persistPatientChange(p);
+  },
+  openAnionGapWithLabs: (patientId, vals) => {
+    calcs.openCalcForPatient(patientId);
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el && v !== "" && v !== null && v !== undefined) el.value = String(v);
+    };
+    setVal("agNa", vals.na);
+    setVal("agCl", vals.cl);
+    setVal("agHco3", vals.hco3);
+    setVal("agAlb", vals.alb);
+    setVal("agGlucose", vals.glu);
+    setVal("agCa", vals.ca);
+    const tabBtn = document.querySelector('#calcTabsBar [data-ctab="cTabAnionGap"]');
+    calcs.switchCalcTab("cTabAnionGap", tabBtn);
+    calcs.renderAnionGapCalc();
+    showToast(lang === "ar" ? "🧮 تم نقل التحاليل تلقائياً إلى حاسبة Anion Gap / Na+" : "🧮 Labs pre-filled into Anion Gap / Na+ calculator");
+  }
 });
 
 // ===================== KEYBOARD SHORTCUTS & GLOBAL EVENTS =====================
@@ -2185,7 +2234,8 @@ window.ERFlow = {
   renderBoard,
   calcs,
   codeBlue,
-  smartIntake
+  smartIntake,
+  labs: labsCtrl
 };
 
 init();

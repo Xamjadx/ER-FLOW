@@ -10,7 +10,7 @@
   <title>نبض الطوارئ | ER-Flow Command</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M8 34h12l6-16 8 30 6-14h16' fill='none' stroke='%23ef4444' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/styles.css?v=3.3" />
+  <link rel="stylesheet" href="css/styles.css?v=3.4" />
 </head>
 <body class="mode-simple">
 
@@ -240,6 +240,7 @@
       <div class="modal-body">
         <div class="tabs">
           <button class="tab-btn active" onclick="ERFlow.switchTab('tabVitals', this)" data-i18n="tabVitals">📊 العلامات الحيوية</button>
+          <button class="tab-btn" onclick="ERFlow.switchTab('tabLabs', this)"><span data-i18n="tabLabs">🧪 التحاليل</span><span id="tabLabsBadge" class="tab-badge" style="display:none;">0</span></button>
           <button class="tab-btn" onclick="ERFlow.switchTab('tabGuide', this)" data-i18n="tabGuide">🧠 دليل Hx & Exam</button>
           <button class="tab-btn" onclick="ERFlow.switchTab('tabTasks', this)" data-i18n="tabTasks">✅ المهام والطلبات</button>
           <button class="tab-btn" onclick="ERFlow.switchTab('tabHandover', this)" data-i18n="tabHandover">🎙️ تسليم الحالة</button>
@@ -296,6 +297,11 @@
             <label data-i18n="lblDocNotes">ملاحظات الطبيب والـ PMH (تُدمج تلقائياً في التسليم)</label>
             <textarea id="dNotes" oninput="ERFlow.updateCurrentField('notes', this.value)"></textarea>
           </div>
+        </div>
+
+        <!-- Tab 2: Labs (Photo OCR, Auto Range Flagging & Attachments) -->
+        <div id="tabLabs" class="tab-pane">
+          <div id="tabLabsContainer"></div>
         </div>
 
         <!-- Tab 2: Clinical Guide -->
@@ -806,6 +812,19 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js?v=3.3"></script>
+  <!-- ===================== LAB SHEET PHOTO LIGHTBOX MODAL ===================== -->
+  <div id="labImageLightbox" class="modal-backdrop">
+    <div class="modal" style="max-width:880px;">
+      <div class="modal-header">
+        <h2 id="labLightboxTitle">🖼️ صورة ورقة التحاليل</h2>
+        <button class="btn btn-sm" onclick="ERFlow.closeModal('labImageLightbox')">✕</button>
+      </div>
+      <div class="modal-body" style="text-align:center;">
+        <img id="labLightboxImg" class="lab-lightbox-img" alt="Attached lab report" />
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js?v=3.4"></script>
 </body>
 </html>

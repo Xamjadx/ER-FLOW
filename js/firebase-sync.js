@@ -109,6 +109,21 @@ function sanitizePatientForFirestore(p, uid, existingCreatedAt = null) {
     .slice(0, 100)
     .map((x) => String(x).slice(0, 200));
 
+  const validLabStatuses = new Set(["normal", "high", "low", "crit_high", "crit_low"]);
+  const labs = (Array.isArray(p.labs) ? p.labs : []).slice(-30).map((panel, idx) => ({
+    id: String(panel?.id || `lab_${now}_${idx}`).slice(0, 60),
+    ts: clampTs(panel?.ts, now),
+    panelName: String(panel?.panelName || "Lab Panel").slice(0, 80),
+    hasPhoto: !!panel?.hasPhoto,
+    items: (Array.isArray(panel?.items) ? panel.items : []).slice(0, 50).map((it) => ({
+      name: String(it?.name || "Lab").slice(0, 40),
+      value: String(it?.value ?? "").slice(0, 24),
+      unit: String(it?.unit || "").slice(0, 20),
+      refRange: String(it?.refRange || "").slice(0, 32),
+      status: validLabStatuses.has(it?.status) ? it.status : "normal"
+    }))
+  }));
+
   return {
     ownerId: uid,
     bed: String(p.bed || "Bed").slice(0, 60) || "Bed",
@@ -128,12 +143,14 @@ function sanitizePatientForFirestore(p, uid, existingCreatedAt = null) {
     notes: String(p.notes || "").slice(0, 5000),
     vitalsHistory: vitals,
     checkedItems,
-    tasks
+    tasks,
+    labs
   };
 }
 
 function sanitizeArchiveForFirestore(a, uid, existingArchivedAt = null) {
   const now = Date.now();
+  const validLabStatuses = new Set(["normal", "high", "low", "crit_high", "crit_low"]);
   const safePatients = (Array.isArray(a.patients) ? a.patients : []).slice(0, 150).map((p) => ({
     id: String(p.id || "").slice(0, 80),
     bed: String(p.bed || "").slice(0, 60),
@@ -152,7 +169,20 @@ function sanitizeArchiveForFirestore(a, uid, existingArchivedAt = null) {
     intervalMin: clampInt(p.intervalMin, 5, 240, 30),
     vitalsHistory: Array.isArray(p.vitalsHistory) ? p.vitalsHistory.slice(-15) : [],
     checkedItems: Array.isArray(p.checkedItems) ? p.checkedItems.slice(0, 40) : [],
-    tasks: Array.isArray(p.tasks) ? p.tasks.slice(0, 40) : []
+    tasks: Array.isArray(p.tasks) ? p.tasks.slice(0, 40) : [],
+    labs: (Array.isArray(p.labs) ? p.labs : []).slice(-10).map((panel, idx) => ({
+      id: String(panel?.id || `lab_${now}_${idx}`).slice(0, 60),
+      ts: clampTs(panel?.ts, now),
+      panelName: String(panel?.panelName || "Lab Panel").slice(0, 80),
+      hasPhoto: !!panel?.hasPhoto,
+      items: (Array.isArray(panel?.items) ? panel.items : []).slice(0, 30).map((it) => ({
+        name: String(it?.name || "Lab").slice(0, 40),
+        value: String(it?.value ?? "").slice(0, 24),
+        unit: String(it?.unit || "").slice(0, 20),
+        refRange: String(it?.refRange || "").slice(0, 32),
+        status: validLabStatuses.has(it?.status) ? it.status : "normal"
+      }))
+    }))
   }));
 
   // Compute counts directly from safePatients so counts sum === patientCount strictly

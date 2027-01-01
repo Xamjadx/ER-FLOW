@@ -1,6 +1,13 @@
 // Realistic Hospital Handover Engine + CSV Export + Hospital-Grade A4 Print/PDF Shift Sheet
 import { DISPOSITIONS, CONSULT_TEAMS, STATUS_META } from "./i18n.js";
 import { getLatestVitals, computeShiftAnalytics } from "./scoring.js";
+import { getAbnormalLabsFromPatient, formatLabFlagArrow } from "./labs.js";
+
+function formatAbnormalLabsLine(p) {
+  const abn = getAbnormalLabsFromPatient(p);
+  if (!abn.length) return "";
+  return abn.slice(0, 8).map((it) => `${it.name} ${it.value}${it.unit ? " " + it.unit : ""} (${formatLabFlagArrow(it.status)})`).join(", ");
+}
 
 export function getVitalsTrendPhrase(p, outLang) {
   const hist = p.vitalsHistory || [];
@@ -32,6 +39,7 @@ export function buildPatientHandover(p, mode, outLang, getGuideLabelByLang) {
   const doneTasks = (p.tasks || []).filter((tk) => tk.done).map((tk) => tk.text);
   const pendingTasks = (p.tasks || []).filter((tk) => !tk.done).map((tk) => tk.text);
   const findings = p.checkedItems || [];
+  const abnLabsStr = formatAbnormalLabsLine(p);
   const trend = getVitalsTrendPhrase(p, outLang);
   const sevEn = { red: "WATCHER / CRITICAL (Red)", yellow: "URGENT (Yellow)", green: "IMPROVING (Green)", gray: "STABLE (Gray)" }[p.status] || p.status;
   const sevAr = { red: "حالة حرجة / Watcher (أحمر)", yellow: "أولوية متوسطة (أصفر)", green: "متحسنة (أخضر)", gray: "مستقرة/منتظرة (رمادي)" }[p.status] || p.status;
@@ -42,6 +50,7 @@ export function buildPatientHandover(p, mode, outLang, getGuideLabelByLang) {
       lines.push(`"${p.bed} — ${p.age || "?"}yo ${p.sex}, ${sevEn}. Presented with ${compEn}${p.workingDx ? " (working Dx: " + p.workingDx + ")" : ""}."`);
       if (p.notes) lines.push(`• Context/PMH: ${p.notes}`);
       lines.push(`• Vitals & Course: ${trend}.`);
+      if (abnLabsStr) lines.push(`• Key Abnormal Labs: ${abnLabsStr}.`);
       if (findings.length) lines.push(`• Key Positives / Flags: ${findings.slice(0, 4).join("; ")}.`);
       if (p.givenMeds || doneTasks.length) {
         lines.push(`• Already done / Given: ${[p.givenMeds, ...doneTasks].filter(Boolean).join(" | ")}.`);
@@ -55,6 +64,7 @@ export function buildPatientHandover(p, mode, outLang, getGuideLabelByLang) {
     lines.push(`«يعطيك العافية دكتور، في ${p.bed} عندنا مريض ${p.sex === "F" ? "أنثى" : "ذكر"} عمره ${p.age || "?"} سنة، تصنيفه ${sevAr}، جاي بـ ${compAr}${p.workingDx ? " — والتشخيص المبدئي (" + p.workingDx + ")" : ""}.»`);
     if (p.notes) lines.push(`• الخلفية والملاحظات: ${p.notes}`);
     lines.push(`• تطور العلامات الحيوية: ${trend}.`);
+    if (abnLabsStr) lines.push(`• أبرز التحاليل غير الطبيعية: ${abnLabsStr}.`);
     if (findings.length) lines.push(`• أبرز العلامات الإيجابية / Red Flags: ${findings.slice(0, 4).join("، ")}.`);
     if (p.givenMeds || doneTasks.length) {
       lines.push(`• اللي أخذَه وسويناه له: ${[p.givenMeds, ...doneTasks].filter(Boolean).join(" • ")}.`);
@@ -74,7 +84,7 @@ export function buildPatientHandover(p, mode, outLang, getGuideLabelByLang) {
 • Patient: ${p.age || "?"}yo ${p.sex} | Acuity: ${sevEn}
 • Chief Complaint / Working Dx: ${compEn}${p.workingDx ? " → " + p.workingDx : ""}
 • Background: ${p.notes || "No major PMH documented."}
-• Vitals & Trend: ${trend}
+• Vitals & Trend: ${trend}${abnLabsStr ? "\n• Abnormal Labs: " + abnLabsStr : ""}
 • Key Findings: ${findings.length ? findings.join("; ") : "No specific red flags ticked."}
 • ER Management Given: ${[p.givenMeds, ...doneTasks].filter(Boolean).join("; ") || "Initial stabilization underway."}
 • Pending Results: ${pendingTasks.length ? pendingTasks.join("; ") : "None."}
@@ -85,7 +95,7 @@ export function buildPatientHandover(p, mode, outLang, getGuideLabelByLang) {
 • المريض: ${p.sex}/${p.age || "?"} | الخطورة: ${sevAr}
 • الشكوى والتشخيص المبدئي: ${compAr}${p.workingDx ? " — Working Dx: " + p.workingDx : ""}
 • الخلفية المرضية: ${p.notes || "لا توجد أمراض مزمنة مسجلة."}
-• العلامات الحيوية: ${trend}
+• العلامات الحيوية: ${trend}${abnLabsStr ? "\n• التحاليل غير الطبيعية: " + abnLabsStr : ""}
 • أبرز ما وجدناه بالفحص: ${findings.length ? findings.join(" | ") : "لا توجد علامات محددة مؤشّر عليها."}
 • ما أُعطي بالطوارئ: ${[p.givenMeds, ...doneTasks].filter(Boolean).join(" | ") || "قيد التقييم الأولي."}
 • الفحوصات المعلقة: ${pendingTasks.length ? pendingTasks.join(" | ") : "لا يوجد."}
@@ -99,7 +109,7 @@ export function buildPatientHandover(p, mode, outLang, getGuideLabelByLang) {
 [P] Patient Summary:
     • Complaint / Working Dx: ${compEn}${p.workingDx ? " — " + p.workingDx : ""}
     • PMH / Context: ${p.notes || "None documented"}
-    • Vitals & Trend: ${trend}
+    • Vitals & Trend: ${trend}${abnLabsStr ? "\n    • Abnormal Labs: " + abnLabsStr : ""}
     • Positive Findings: ${findings.length ? findings.join("; ") : "None checked"}
     • Interventions Done: ${[p.givenMeds, ...doneTasks].filter(Boolean).join("; ") || "None yet"}
 [A] Action List (Pending):
@@ -114,7 +124,7 @@ ${pendingTasks.length ? pendingTasks.map((x) => "    - [ ] " + x).join("\n") : "
 [P] ملخص المريض (Summary):
     • الشكوى / التشخيص المبدئي: ${compAr}${p.workingDx ? " — " + p.workingDx : ""}
     • التاريخ المرضي والملاحظات: ${p.notes || "لا توجد ملاحظات إضافية"}
-    • العلامات الحيوية وتطورها: ${trend}
+    • العلامات الحيوية وتطورها: ${trend}${abnLabsStr ? "\n    • التحاليل غير الطبيعية: " + abnLabsStr : ""}
     • العلامات الإيجابية المؤشّر عليها: ${findings.length ? findings.join(" | ") : "لم يُؤشّر على علامات محددة"}
     • التدخلات والأدوية المُعطاة: ${[p.givenMeds, ...doneTasks].filter(Boolean).join(" | ") || "لا يوجد"}
 [A] قائمة المهام المعلقة (Action List):
@@ -151,7 +161,7 @@ export function buildShiftReport(patientsList, mode, outLang, getGuideLabelByLan
 }
 
 export function exportPatientsCsv(patientsList, getGuideLabelByLang, filenamePrefix = "er-flow-shift") {
-  const headers = ["Bed", "Sex", "Age", "Status", "Complaint", "WorkingDx", "Disposition", "ConsultTeam", "BP", "MAP", "HR", "ShockIndex", "RR", "SpO2", "Temp", "AVPU", "NEWS2", "qSOFA", "GivenMeds", "PendingTasks", "Notes"];
+  const headers = ["Bed", "Sex", "Age", "Status", "Complaint", "WorkingDx", "Disposition", "ConsultTeam", "BP", "MAP", "HR", "ShockIndex", "RR", "SpO2", "Temp", "AVPU", "NEWS2", "qSOFA", "AbnormalLabs", "GivenMeds", "PendingTasks", "Notes"];
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
   const rows = (patientsList || []).map((p) => {
@@ -163,7 +173,7 @@ export function exportPatientsCsv(patientsList, getGuideLabelByLang, filenamePre
       lv.sbp ? `${lv.sbp}/${lv.dbp || ""}` : "", lv.map ?? "", lv.hr || "",
       lv.shockIndex !== null && lv.shockIndex !== undefined ? lv.shockIndex.toFixed(2) : "",
       lv.rr || "", lv.spo2 ? `${lv.spo2}%` : "", lv.temp || "", lv.avpu || "",
-      lv.news2 ?? "", lv.qsofa ?? "", p.givenMeds || "", pending, p.notes || ""
+      lv.news2 ?? "", lv.qsofa ?? "", formatAbnormalLabsLine(p), p.givenMeds || "", pending, p.notes || ""
     ].map(esc).join(",");
   });
 
@@ -199,6 +209,7 @@ export function printFormattedShiftSheet(patientsList, getGuideLabelByLang, lang
     const teamObj = CONSULT_TEAMS.find((c) => c.key === p.consultTeam) || CONSULT_TEAMS[0];
     const pending = (p.tasks || []).filter((tk) => !tk.done);
     const done = (p.tasks || []).filter((tk) => tk.done);
+    const abnLabsStr = formatAbnormalLabsLine(p);
     const comp = getGuideLabelByLang(p, isAr ? "ar" : "en");
     const col = statusColor[p.status] || "#64748b";
 
@@ -232,6 +243,8 @@ export function printFormattedShiftSheet(patientsList, getGuideLabelByLang, lang
           <span><b>NEWS2:</b> ${lv.news2}</span>
           <span><b>qSOFA:</b> ${lv.qsofa}</span>
         </div>` : `<div class="pt-muted">${isAr ? "لا توجد علامات حيوية مسجلة" : "No vitals documented"}</div>`}
+
+        ${abnLabsStr ? `<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:4px 8px;margin-bottom:6px;font-size:11px;color:#991b1b;"><b>🧪 ${isAr ? "التحاليل غير الطبيعية:" : "Abnormal Labs:"}</b> <span dir="ltr">${escHtml(abnLabsStr)}</span></div>` : ""}
 
         <div class="pt-grid">
           <div>

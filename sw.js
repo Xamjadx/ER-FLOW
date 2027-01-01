@@ -2,7 +2,7 @@
 // Uses Network-First for all same-origin app assets so HTML/JS/CSS always stay in sync on updates,
 // while falling back seamlessly to offline cache when hospital Wi-Fi drops.
 
-const CACHE_NAME = "er-flow-v3-3";
+const CACHE_NAME = "er-flow-v3-4";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -21,7 +21,9 @@ const STATIC_ASSETS = [
   "./js/qr-handoff.js",
   "./js/bundles.js",
   "./js/smart-intake.js",
-  "./js/smart-intake-ui.js"
+  "./js/smart-intake-ui.js",
+  "./js/labs.js",
+  "./js/labs-ui.js"
 ];
 
 self.addEventListener("install", (event) => {

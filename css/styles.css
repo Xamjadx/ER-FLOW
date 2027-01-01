@@ -829,3 +829,89 @@ th { background: var(--surface-2); font-weight: 800; color: var(--text-muted); }
   padding-bottom: 6px;
   border-bottom: 1px dashed var(--border);
 }
+
+/* ===================== PATIENT LABS OCR & FLAGS UI ===================== */
+.tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  margin-inline-start: 4px;
+}
+.lab-draft-box {
+  border: 2px solid var(--primary);
+  background: var(--surface);
+  margin-bottom: 12px;
+}
+.lab-panel-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 12px;
+  margin-bottom: 10px;
+}
+.lab-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px dashed var(--border);
+}
+.lab-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.lab-table th, .lab-table td { padding: 6px 7px; border-bottom: 1px solid var(--border); }
+.lab-row.lab-crit { background: var(--red-bg); }
+.lab-row.lab-high { background: rgba(239, 68, 68, 0.06); }
+.lab-row.lab-low { background: rgba(37, 99, 235, 0.07); }
+.lab-row.lab-normal { background: transparent; }
+
+.lab-inp {
+  width: 100%;
+  min-width: 72px;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.lab-val-inp { min-width: 64px; max-width: 84px; }
+.lab-unit-inp { min-width: 64px; max-width: 90px; }
+.lab-ref-inp { min-width: 78px; max-width: 105px; font-weight: 500; }
+
+.lab-status-sel {
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  background: var(--surface);
+  color: var(--text);
+}
+.lab-status-sel.compact { padding: 3px 6px; font-size: 11px; }
+.lab-status-sel.lab-normal { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+.lab-status-sel.lab-high { background: var(--red-bg); border-color: var(--red-border); color: var(--red); }
+.lab-status-sel.lab-low { background: var(--primary-soft); border-color: rgba(37, 99, 235, 0.35); color: var(--primary); }
+.lab-status-sel.lab-crit { background: var(--red); border-color: var(--red); color: #fff; }
+.lab-status-sel.lab-crit option { background: var(--surface); color: var(--text); }
+
+.lab-lightbox-img {
+  width: 100%;
+  max-height: 76vh;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #0f172a;
+}
+

@@ -8,7 +8,8 @@ rules_version = '2';
 //    consultTeam (string, 0..40), givenMeds (string, 0..800), contingency (string, 0..800),
 //    intervalMin (int, 5..240), createdAt (int, 1..4102444800000, immutable),
 //    updatedAt (int, >= createdAt, <= 4102444800000), notes (string, 0..5000),
-//    vitalsHistory (list, <= 120), checkedItems (list, <= 100), tasks (list, <= 100)
+//    vitalsHistory (list, <= 120), checkedItems (list, <= 100), tasks (list, <= 100),
+//    labs (optional list, <= 30)
 // 2. Subcollection users/{userId}/shiftArchives/{archiveId}:
 //    ownerId (string, == userId, immutable, 1..128), title (string, 1..160),
 //    archivedAt (int, 1..4102444800000, immutable), patientCount (int, 0..150 == patients.size()),
@@ -75,7 +76,7 @@ service cloud.firestore {
           'ownerId', 'bed', 'age', 'sex', 'status', 'complaint', 'customComplaint',
           'workingDx', 'disposition', 'consultTeam', 'givenMeds', 'contingency',
           'intervalMin', 'createdAt', 'updatedAt', 'notes', 'vitalsHistory',
-          'checkedItems', 'tasks'
+          'checkedItems', 'tasks', 'labs'
         ])
         && data.ownerId == userId
         && isValidString(data.ownerId, 1, 128)
@@ -97,7 +98,8 @@ service cloud.firestore {
         && isValidString(data.notes, 0, 5000)
         && data.vitalsHistory is list && data.vitalsHistory.size() <= 120
         && data.checkedItems is list && data.checkedItems.size() <= 100
-        && data.tasks is list && data.tasks.size() <= 100;
+        && data.tasks is list && data.tasks.size() <= 100
+        && (!('labs' in data) || (data.labs is list && data.labs.size() <= 30));
     }
 
     function isValidCountsMap(counts, expectedTotal) {
