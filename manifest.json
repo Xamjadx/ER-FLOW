@@ -1,25 +1,25 @@
 {
-  "name": "نبض الطوارئ | ER-Flow Command",
-  "short_name": "ER-Flow",
-  "description": "Smart ER triage, clinical guides, 12 calculators, Code Blue timer, and real-time Firebase + IndexedDB sync.",
+  "name": "ER-Flow Triage | نبض الطوارئ",
+  "short_name": "ER-Flow Triage",
+  "description": "Smart ER triage, lab OCR, clinical guides, 12 calculators, Code Blue timer, and real-time Firebase + IndexedDB sync.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0b1120",
+  "background_color": "#ffffff",
   "theme_color": "#0f172a",
   "orientation": "any",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230f172a'/%3E%3Cpath d='M24 102h36l18-48 24 90 18-42h48' fill='none' stroke='%23ef4444' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "src": "./assets/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='104' fill='%230f172a'/%3E%3Cpath d='M64 272h96l48-128 64 240 48-112h128' fill='none' stroke='%23ef4444' stroke-width='36' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "src": "./assets/logo-full.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

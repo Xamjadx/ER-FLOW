@@ -20,7 +20,7 @@ const MIME_TYPES = {
 
 // Explicit allowlist of public client files/directories served by Cloud Run
 const ALLOWED_ROOT_FILES = new Set(["index.html", "firebase-applet-config.json", "manifest.json", "sw.js"]);
-const ALLOWED_PREFIXES = ["css/", "js/"];
+const ALLOWED_PREFIXES = ["css/", "js/", "assets/"];
 
 function isAllowed(relPath) {
   if (ALLOWED_ROOT_FILES.has(relPath)) return true;
@@ -56,5 +56,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`ER-Flow Command listening on http://0.0.0.0:${PORT}`);
+  console.log(`ER-Flow Triage listening on http://0.0.0.0:${PORT}`);
 });

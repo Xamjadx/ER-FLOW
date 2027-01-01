@@ -373,31 +373,34 @@ export function printFormattedShiftSheet(patientsList, getGuideLabelByLang, lang
     <button onclick="window.print()">🖨️ ${isAr ? "طباعة / حفظ PDF" : "Print / Save PDF"}</button>
   </div>
   <div class="hdr">
-    <div>
-      <h1>⚡ ${escHtml(title)}</h1>
-      <small>ER-Flow Command • ${isAr ? "وثيقة تسليم إكلينيكي بدون بيانات تعريفية شخصية (Zero-PHI)" : "De-identified Clinical Handover Sheet (Zero-PHI)"}</small>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <img src="./assets/logo-mark.png" alt="ER-Flow Triage" style="width:42px;height:42px;object-fit:contain;border-radius:8px;border:1px solid #cbd5e1;padding:2px;background:#fff;" />
+      <div>
+        <h1>${escHtml(title)}</h1>
+        <small>ER-Flow Triage • ${pick("وثيقة تسليم إكلينيكي بدون بيانات تعريفية شخصية (Zero-PHI)", "De-identified Clinical Handover Sheet (Zero-PHI)", "Anonymisiertes klinisches Übergabeblatt (Zero-PHI)")}</small>
+      </div>
     </div>
     <div style="text-align:${isAr ? "left" : "right"};font-size:11.5px;">
       <b>${nowStr}</b><br/>
-      <span>${isAr ? "إجمالي الحالات:" : "Total Cases:"} ${sorted.length}</span>
+      <span>${pick("إجمالي الحالات:", "Total Cases:", "Gesamtzahl:")} ${sorted.length}</span>
     </div>
   </div>
 
   <div class="kpis">
-    <div class="kpi"><b>${stats.counts.all}</b><span>${isAr ? "الإجمالي" : "Total"}</span></div>
-    <div class="kpi"><b style="color:#dc2626;">${stats.counts.red}</b><span>${isAr ? "حرج" : "Critical"}</span></div>
-    <div class="kpi"><b style="color:#d97706;">${stats.counts.yellow}</b><span>${isAr ? "متوسط" : "Urgent"}</span></div>
-    <div class="kpi"><b style="color:#059669;">${stats.counts.green}</b><span>${isAr ? "متحسن" : "Improving"}</span></div>
+    <div class="kpi"><b>${stats.counts.all}</b><span>${pick("الإجمالي", "Total", "Gesamt")}</span></div>
+    <div class="kpi"><b style="color:#dc2626;">${stats.counts.red}</b><span>${pick("حرج", "Critical", "Kritisch")}</span></div>
+    <div class="kpi"><b style="color:#d97706;">${stats.counts.yellow}</b><span>${pick("متوسط", "Urgent", "Dringend")}</span></div>
+    <div class="kpi"><b style="color:#059669;">${stats.counts.green}</b><span>${pick("متحسن", "Improving", "Gebessert")}</span></div>
     <div class="kpi"><b>${stats.avgNews2}</b><span>Mean NEWS2</span></div>
-    <div class="kpi"><b>${stats.pendingTasks}</b><span>${isAr ? "مهام معلقة" : "Pending Tasks"}</span></div>
+    <div class="kpi"><b>${stats.pendingTasks}</b><span>${pick("مهام معلقة", "Pending Tasks", "Offene Aufg.")}</span></div>
   </div>
 
-  ${cardsHtml || `<div style="text-align:center;padding:30px;color:#64748b;">${isAr ? "لا توجد حالات للطباعة" : "No patients to print"}</div>`}
+  ${cardsHtml || `<div style="text-align:center;padding:30px;color:#64748b;">${pick("لا توجد حالات للطباعة", "No patients to print", "Keine Patienten zum Drucken")}</div>`}
 
   <div class="sign-row">
-    <div>${isAr ? "الطبيب المُسلِّم (Outgoing MD):" : "Outgoing Clinician:"}<div class="sign-line"></div></div>
-    <div>${isAr ? "الطبيب المُستلِم (Incoming MD):" : "Incoming Clinician:"}<div class="sign-line"></div></div>
-    <div>${isAr ? "وقت التسليم (Handover Time):" : "Handover Time:"}<div class="sign-line"></div></div>
+    <div>${pick("الطبيب المُسلِّم (Outgoing MD):", "Outgoing Clinician:", "Übergebender Arzt:")}<div class="sign-line"></div></div>
+    <div>${pick("الطبيب المُستلِم (Incoming MD):", "Incoming Clinician:", "Übernehmender Arzt:")}<div class="sign-line"></div></div>
+    <div>${pick("وقت التسليم (Handover Time):", "Handover Time:", "Übergabezeit:")}<div class="sign-line"></div></div>
   </div>
 </body>
 </html>`);
@@ -416,16 +419,16 @@ export function printClinicalReport(title, bodyText, dir = "rtl") {
   <style>
     @page { size: A4; margin: 14mm; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif; padding: 24px; color: #0f172a; line-height: 1.7; }
-    h1 { font-size: 18px; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 16px; }
+    h1 { font-size: 18px; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
     pre { white-space: pre-wrap; font-family: inherit; font-size: 13px; }
     .meta { font-size: 11px; color: #64748b; margin-top: 24px; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
     @media print { body { padding: 0; } }
   </style>
 </head>
 <body>
-  <h1>⚡ ${escHtml(title)}</h1>
+  <h1><img src="./assets/logo-mark.png" alt="ER-Flow Triage" style="width:28px;height:28px;object-fit:contain;" /> ${escHtml(title)}</h1>
   <pre>${safe}</pre>
-  <div class="meta">ER-Flow Command • De-identified Clinical Handover Report (Zero-PHI)</div>
+  <div class="meta">ER-Flow Triage • De-identified Clinical Handover Report (Zero-PHI)</div>
   <script>window.onload = function(){ window.print(); };</script>
 </body>
 </html>`);

@@ -44,8 +44,8 @@ export const CONTINGENCY_PRESETS = [
 
 export const I18N = {
   ar: {
-    appTitle: "نبض الطوارئ",
-    appTitleFull: "نبض الطوارئ | ER-Flow Command",
+    appTitle: "ER-Flow Triage",
+    appTitleFull: "ER-Flow Triage | نبض الطوارئ",
     appSub: "مراقبة طوارئ ذكية • IndexedDB + مزامنة Firebase الفورية",
     modeSimple: "بسيط",
     modePro: "احترافي",
@@ -275,8 +275,8 @@ export const I18N = {
     lockGoogleAccsLbl: "🔒 السماح بالدخول على هذا الجهاز فقط بحسابات Google التي أضفتها أعلاه"
   },
   en: {
-    appTitle: "ER-Flow",
-    appTitleFull: "ER-Flow Command",
+    appTitle: "ER-Flow Triage",
+    appTitleFull: "ER-Flow Triage",
     appSub: "Smart ER Tracking • IndexedDB + Real-time Firebase Sync",
     modeSimple: "Simple",
     modePro: "Pro",
@@ -506,8 +506,8 @@ export const I18N = {
     lockGoogleAccsLbl: "🔒 Only allow sign-in with the Google accounts in my list above"
   },
   de: {
-    appTitle: "ER-Flow Notaufnahme",
-    appTitleFull: "ER-Flow Command | Zentrale Notaufnahme",
+    appTitle: "ER-Flow Triage",
+    appTitleFull: "ER-Flow Triage | Zentrale Notaufnahme",
     appSub: "Intelligentes ZNA-Tracking • IndexedDB + Echtzeit-Firebase-Sync",
     modeSimple: "Einfach",
     modePro: "Profi",

@@ -403,6 +403,7 @@ function setLanguage(newLang, persist = true) {
 
   const titleEl = document.getElementById("brandTitle");
   if (titleEl) titleEl.textContent = uiMode === "pro" ? t("appTitleFull") : t("appTitle");
+  document.title = t("appTitleFull");
 
   document.getElementById("searchInput").placeholder = t("searchPlaceholder");
   document.getElementById("fCustomComplaint").placeholder = t("customPlaceholder");
