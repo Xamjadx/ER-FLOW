@@ -10,7 +10,10 @@
   <title>نبض الطوارئ | ER-Flow Command</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M8 34h12l6-16 8 30 6-14h16' fill='none' stroke='%23ef4444' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/styles.css?v=3.4" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=3.5" />
 </head>
 <body class="mode-simple">
 
@@ -66,9 +69,13 @@
         </div>
       </div>
 
-      <!-- Sound Alert, Language & Theme -->
+      <!-- Sound Alert, Language (AR / EN / DE) & Theme -->
       <button id="soundToggleBtn" class="btn btn-sm" onclick="ERFlow.toggleSoundAlerts()" title="Overdue Audio Alerts">🔕</button>
-      <button id="langToggleBtn" class="lang-chip" onclick="ERFlow.toggleLanguage()" title="Switch Language">EN</button>
+      <select id="langSelect" class="lang-chip" onchange="ERFlow.setLanguage(this.value)" title="Language / اللغة / Sprache" aria-label="Language">
+        <option value="ar">🇸🇦 عربي</option>
+        <option value="en">🇬🇧 EN</option>
+        <option value="de">🇩🇪 DE</option>
+      </select>
       <button class="btn btn-sm" onclick="ERFlow.toggleDark()" id="darkBtn" title="Theme">🌙</button>
       <button class="btn btn-primary btn-sm" onclick="ERFlow.openAddModal()" data-i18n="btnAddTop">+ مريض</button>
     </div>
@@ -374,6 +381,7 @@
             <div class="seg-bar" style="margin-bottom:0;" id="handoverLangBar">
               <button class="seg-btn active" data-hlang="mix" onclick="ERFlow.setHandoverLang('mix')" data-i18n="hLangMix">عربي + طبي</button>
               <button class="seg-btn" data-hlang="en" onclick="ERFlow.setHandoverLang('en')">English Only</button>
+              <button class="seg-btn" data-hlang="de" onclick="ERFlow.setHandoverLang('de')">🇩🇪 Deutsch</button>
             </div>
           </div>
 
@@ -467,7 +475,7 @@
 
   <!-- ===================== CLOUD SYNC (FIREBASE + INDEXEDDB) MODAL ===================== -->
   <div id="cloudModal" class="modal-backdrop">
-    <div class="modal" style="max-width:700px;">
+    <div class="modal" style="max-width:720px;">
       <div class="modal-header">
         <h2 data-i18n="cloudModalTitle">☁️ التخزين والمزامنة السحابية (Firebase + IndexedDB)</h2>
         <button class="btn btn-sm" onclick="ERFlow.closeModal('cloudModal')">✕</button>
@@ -482,6 +490,31 @@
             <a id="cloudStandaloneLink" class="btn btn-sm btn-primary" href="#" target="_blank" rel="noopener noreferrer" data-i18n="cloudOpenInBrowser">↗️ فتح في نافذة متصفح مستقلة لتسجيل الدخول</a>
           </div>
           <div id="cloudStatusMsg" style="margin-top:10px;font-size:12.5px;font-weight:700;"></div>
+        </div>
+
+        <!-- Custom Google Accounts Manager -->
+        <div class="guide-section">
+          <h4 data-i18n="googleAccountsTitle">👥 حسابات Google التي تحددها بنفسك (تبديل سريع وتحكم)</h4>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;" data-i18n="googleAccountsDesc">أضف بريد حسابات Google التي تريد استخدامها (مثل حساب الطوارئ أو حسابك الشخصي) للدخول أو التبديل بضغطة واحدة. تُحفظ القائمة محلياً على جهازك.</p>
+          <div class="form-grid" style="margin-bottom:8px;">
+            <div class="field">
+              <label data-i18n="lblGoogleAccEmail">بريد حساب Google *</label>
+              <input id="gAccEmailInput" type="email" dir="ltr" placeholder="doctor@gmail.com" onkeydown="if(event.key==='Enter') ERFlow.addSavedGoogleAccount()" />
+            </div>
+            <div class="field">
+              <label data-i18n="lblGoogleAccLabel">تسمية الحساب (اختياري)</label>
+              <input id="gAccLabelInput" placeholder="حساب المناوبة / شخصي" onkeydown="if(event.key==='Enter') ERFlow.addSavedGoogleAccount()" />
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="ERFlow.addSavedGoogleAccount()" data-i18n="btnAddGoogleAcc">+ إضافة الحساب للقائمة</button>
+            <button type="button" class="btn btn-sm" onclick="ERFlow.handleGoogleSignIn('')" data-i18n="btnSignInOtherGoogle">➕ الدخول بحساب Google آخر</button>
+          </div>
+          <div id="savedGoogleAccountsList" class="g-acct-list"></div>
+          <label class="g-acct-lock-row">
+            <input type="checkbox" id="gAccLockCheckbox" onchange="ERFlow.toggleGoogleAccountLock(this.checked)" style="width:16px;height:16px;" />
+            <span data-i18n="lockGoogleAccsLbl">🔒 السماح بالدخول على هذا الجهاز فقط بحسابات Google التي أضفتها أعلاه</span>
+          </label>
         </div>
 
         <div class="guide-section">
@@ -517,6 +550,7 @@
           <div class="seg-bar" style="margin-bottom:0;" id="shiftLangBar">
             <button class="seg-btn active" data-slang="mix" onclick="ERFlow.setShiftReportLang('mix')" data-i18n="hLangMix">عربي + طبي</button>
             <button class="seg-btn" data-slang="en" onclick="ERFlow.setShiftReportLang('en')">English Only</button>
+            <button class="seg-btn" data-slang="de" onclick="ERFlow.setShiftReportLang('de')">🇩🇪 Deutsch</button>
           </div>
         </div>
         <textarea id="shiftReportText" class="sbar-box" style="min-height:300px;" readonly></textarea>
@@ -788,6 +822,7 @@
               <select id="smartVoiceLang" class="btn btn-sm" style="padding:4px 8px;" title="Voice Dictation Language">
                 <option value="ar-SA">🇸🇦 عربي (AR)</option>
                 <option value="en-US">🇬🇧 English (EN)</option>
+                <option value="de-DE">🇩🇪 Deutsch (DE)</option>
               </select>
               <button type="button" id="smartVoiceBtn" class="btn btn-sm btn-purple" onclick="ERFlow.smartIntake.toggleVoiceDictation()">🎙️ إملاء صوتي</button>
               <button type="button" class="btn btn-sm" onclick="ERFlow.smartIntake.fillSampleText()">🧪 مثال سريع (مريضان)</button>
@@ -825,6 +860,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js?v=3.4"></script>
+  <script type="module" src="js/app.js?v=3.5"></script>
 </body>
 </html>

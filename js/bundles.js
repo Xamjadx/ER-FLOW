@@ -3,7 +3,7 @@
 export const ORDER_BUNDLES = [
   {
     key: "sepsis_1h",
-    label: { ar: "🚨 حزمة الإنتان (Sepsis 1-Hr)", en: "🚨 Sepsis 1-Hr Bundle" },
+    label: { ar: "🚨 حزمة الإنتان (Sepsis 1-Hr)", en: "🚨 Sepsis 1-Hr Bundle", de: "🚨 Sepsis 1-Std.-Bündel" },
     orders: [
       "VBG / Serum Lactate (repeat if > 2)",
       "2x Peripheral Blood Cultures prior to antibiotics",
@@ -14,7 +14,7 @@ export const ORDER_BUNDLES = [
   },
   {
     key: "acs_bundle",
-    label: { ar: "❤️ حزمة ألم الصدر / ACS", en: "❤️ ACS / Chest Pain Bundle" },
+    label: { ar: "❤️ حزمة ألم الصدر / ACS", en: "❤️ ACS / Chest Pain Bundle", de: "❤️ ACS / Brustschmerz-Bündel" },
     orders: [
       "12-Lead ECG STAT (repeat q15–30m if ongoing pain)",
       "Serial hs-Troponin (0h & 2h) + CBC/Renal/Lipids/Coag",
@@ -25,7 +25,7 @@ export const ORDER_BUNDLES = [
   },
   {
     key: "dka_bundle",
-    label: { ar: "🧪 حزمة DKA (الحماض السكري)", en: "🧪 DKA Protocol Bundle" },
+    label: { ar: "🧪 حزمة DKA (الحماض السكري)", en: "🧪 DKA Protocol Bundle", de: "🧪 DKA-Protokoll-Bündel" },
     orders: [
       "VBG + Serum Ketones + Electrolytes (K+) + Renal + Osmolality",
       "IV 0.9% NS 1L over 1st hour (then adjust by Corrected Na+)",
@@ -36,7 +36,7 @@ export const ORDER_BUNDLES = [
   },
   {
     key: "stroke_code",
-    label: { ar: "🧠 كود السكتة (Stroke Code)", en: "🧠 Stroke Code Bundle" },
+    label: { ar: "🧠 كود السكتة (Stroke Code)", en: "🧠 Stroke Code Bundle", de: "🧠 Stroke-Code-Bündel" },
     orders: [
       "STAT Fingerstick Glucose (RBS) + confirm Last Known Well (LKW)",
       "STAT Non-contrast CT Brain + CTA Head/Neck",
@@ -46,7 +46,7 @@ export const ORDER_BUNDLES = [
   },
   {
     key: "anaphylaxis",
-    label: { ar: "💉 حزمة الصدمة التحسسية", en: "💉 Anaphylaxis Bundle" },
+    label: { ar: "💉 حزمة الصدمة التحسسية", en: "💉 Anaphylaxis Bundle", de: "💉 Anaphylaxie-Bündel" },
     orders: [
       "IM Epinephrine 0.5mg (1:1,000) anterolateral thigh STAT (q5m PRN)",
       "High-flow O2 + Airway assessment + Supine/legs elevated",
@@ -57,7 +57,7 @@ export const ORDER_BUNDLES = [
   },
   {
     key: "trauma_atls",
-    label: { ar: "🚑 حزمة الإصابات (ATLS)", en: "🚑 Trauma ATLS Bundle" },
+    label: { ar: "🚑 حزمة الإصابات (ATLS)", en: "🚑 Trauma ATLS Bundle", de: "🚑 Schockraum / ATLS-Bündel" },
     orders: [
       "Primary Survey ABCDE + C-Spine stabilization + 2x Large-bore IVs",
       "eFAST Bedside Ultrasound + Portable CXR / Pelvic X-ray",

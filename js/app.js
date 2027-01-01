@@ -122,27 +122,64 @@ function templateToStorage(g) {
   };
 }
 
+const DE_GUIDE_NAMES = {
+  chest_pain: "Brustschmerz / V. a. ACS",
+  dyspnea: "Dyspnoe / Asthma / COPD / Lungenödem",
+  abd_pain: "Akutes Abdomen / Bauchschmerz",
+  fever_sepsis: "Fieber / V. a. Sepsis",
+  headache: "Akuter Kopfschmerz",
+  stroke: "Schlaganfall / V. a. Apoplex / TIA",
+  seizure: "Krampfanfall / Status epilepticus",
+  gi_bleed: "GI-Blutung (Oben / Unten)",
+  dka_glycemic: "DKA / HHS / Hypoglykämie",
+  trauma: "Trauma / Polytrauma / Fraktur",
+  anaphylaxis: "Anaphylaxie / Allergische Reaktion",
+  renal_colic: "Nierenkolik / Harnwegsinfekt",
+  htn_emergency: "Hypertensiver Notfall",
+  arrhythmia: "Herzrhythmusstörung / VHF / SVT",
+  dvt_ali: "TVT / Akute Extremitätenischämie",
+  syncope: "Synkope / Schwindel / Kollaps",
+  back_pain: "Akuter Rückenschmerz / Cauda-Syndrom",
+  toxicology: "Intoxikation / Überdosierung",
+  obgyn: "Gynäkologischer Notfall / EUG / Präeklampsie",
+  peds_resp: "Pädiatrische Atemnot / Pseudokrupp",
+  peds_fever_dehyd: "Kindliches Fieber / Exsikkose / Fieberkrampf",
+  eye_emergency: "Augennotfall / Sehverlust / Glaukom",
+  ams_delirium: "Vigilanzminderung / Delir",
+  psych_emergency: "Psychiatrischer Notfall / Agitation",
+  soft_tissue: "Weichteilinfektion / Abszess / Diabetischer Fuß"
+};
+
 function getAllGuides() {
   return { ...BUILTIN_GUIDES, ...customTemplates };
 }
 
 function getGuideLabel(p) {
-  if (p.complaint === "__custom__") return p.customComplaint || (lang === "ar" ? "حالة مخصصة" : "Custom Condition");
+  if (p.complaint === "__custom__") {
+    if (p.customComplaint) return p.customComplaint;
+    return lang === "de" ? "Eigener Fall" : (lang === "ar" ? "حالة مخصصة" : "Custom Condition");
+  }
   const g = getAllGuides()[p.complaint];
   if (!g) return p.customComplaint || p.complaint || "-";
-  return (g.name && (g.name[lang] || g.name.ar || g.name.en)) || p.complaint;
+  if (lang === "de" && DE_GUIDE_NAMES[p.complaint] && !g.isCustom) return DE_GUIDE_NAMES[p.complaint];
+  return (g.name && (g.name[lang] || (lang === "de" ? g.name.en : g.name.ar) || g.name.en || g.name.ar)) || p.complaint;
 }
 
 function getGuideLabelByLang(p, targetLang) {
-  if (p.complaint === "__custom__") return p.customComplaint || (targetLang === "en" ? "Custom Condition" : "حالة مخصصة");
+  if (p.complaint === "__custom__") {
+    if (p.customComplaint) return p.customComplaint;
+    return targetLang === "de" ? "Eigener Fall" : (targetLang === "en" ? "Custom Condition" : "حالة مخصصة");
+  }
   const g = getAllGuides()[p.complaint];
   if (!g) return p.customComplaint || p.complaint || "-";
-  return targetLang === "en" ? (g.name.en || g.name.ar) : (g.name.ar || g.name.en);
+  if (targetLang === "de" && DE_GUIDE_NAMES[p.complaint] && !g.isCustom) return DE_GUIDE_NAMES[p.complaint];
+  if (targetLang === "en" || targetLang === "de") return g.name.en || g.name.ar;
+  return g.name.ar || g.name.en;
 }
 
 function getAlertText(a) {
   if (typeof a === "string") return a;
-  return a[lang] || a.text || a.ar || a.en || "";
+  return a[lang] || (lang === "de" ? a.en : a.ar) || a.text || a.en || a.ar || "";
 }
 
 // ===================== DEMO DATA =====================
@@ -338,26 +375,30 @@ function toggleOptionalAddFields() {
   updateAddOptionalVisibility();
 }
 
-// ===================== LANGUAGE ENGINE =====================
+// ===================== LANGUAGE ENGINE (AR / EN / DE) =====================
 function toggleLanguage() {
-  setLanguage(lang === "ar" ? "en" : "ar", true);
+  const order = ["ar", "en", "de"];
+  const next = order[(order.indexOf(lang) + 1) % order.length];
+  setLanguage(next, true);
 }
 
 function setLanguage(newLang, persist = true) {
-  lang = newLang === "en" ? "en" : "ar";
+  lang = ["ar", "en", "de"].includes(newLang) ? newLang : "ar";
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
 
-  const langBtn = document.getElementById("langToggleBtn");
-  if (langBtn) langBtn.textContent = lang === "ar" ? "EN" : "ع";
+  const langSel = document.getElementById("langSelect");
+  if (langSel) langSel.value = lang;
 
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.getAttribute("data-i18n");
-    if (I18N[lang][key]) el.textContent = I18N[lang][key];
+    const val = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || I18N.ar[key];
+    if (val) el.textContent = val;
   });
   document.querySelectorAll("[data-i18n-html]").forEach((el) => {
     const key = el.getAttribute("data-i18n-html");
-    if (I18N[lang][key]) el.innerHTML = I18N[lang][key];
+    const val = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || I18N.ar[key];
+    if (val) el.innerHTML = val;
   });
 
   const titleEl = document.getElementById("brandTitle");
@@ -408,7 +449,7 @@ function populateDynamicSelects() {
     <option value="gray">${t("st_gray")} — ${t("st_gray_full")}</option>`;
   document.getElementById("fStatus").value = prevSt;
 
-  const dispHtml = DISPOSITIONS.map((d) => `<option value="${d.key}">${d[lang]}</option>`).join("");
+  const dispHtml = DISPOSITIONS.map((d) => `<option value="${d.key}">${d[lang] || d.en}</option>`).join("");
   ["fDisposition", "hDisposition"].forEach((id) => {
     const el = document.getElementById(id);
     const val = el.value || "workup";
@@ -416,7 +457,7 @@ function populateDynamicSelects() {
     el.value = val;
   });
 
-  const teamHtml = CONSULT_TEAMS.map((c) => `<option value="${c.key}">${c[lang]}</option>`).join("");
+  const teamHtml = CONSULT_TEAMS.map((c) => `<option value="${c.key}">${c[lang] || c.en}</option>`).join("");
   const hTeam = document.getElementById("hConsultTeam");
   const prevTeam = hTeam.value || "none";
   hTeam.innerHTML = teamHtml;
@@ -424,14 +465,15 @@ function populateDynamicSelects() {
 
   populateComplaintSelects();
 
-  document.getElementById("contingencyChips").innerHTML = CONTINGENCY_PRESETS.map((c) =>
-    `<button class="order-btn" onclick="ERFlow.applyContingency('${escapeAttr(c[lang])}')">+ ${escapeHtml(c[lang])}</button>`
-  ).join("");
+  document.getElementById("contingencyChips").innerHTML = CONTINGENCY_PRESETS.map((c) => {
+    const txt = c[lang] || c.en;
+    return `<button class="order-btn" onclick="ERFlow.applyContingency('${escapeAttr(txt)}')">+ ${escapeHtml(txt)}</button>`;
+  }).join("");
 
   const bundlesEl = document.getElementById("orderBundlesContainer");
   if (bundlesEl) {
     bundlesEl.innerHTML = ORDER_BUNDLES.map((b) =>
-      `<button class="bundle-chip" onclick="ERFlow.applyOrderBundle('${b.key}')">${escapeHtml(b.label[lang])}</button>`
+      `<button class="bundle-chip" onclick="ERFlow.applyOrderBundle('${b.key}')">${escapeHtml(b.label[lang] || b.label.en)}</button>`
     ).join("");
   }
 
@@ -450,13 +492,14 @@ function populateComplaintSelects() {
     html += `<optgroup label="${escapeHtml(t("groupCustom"))}">`;
     customKeys.forEach((k) => {
       const g = customTemplates[k];
-      html += `<option value="${k}">⭐ ${escapeHtml(g.name[lang] || g.name.ar || g.name.en)}</option>`;
+      html += `<option value="${k}">⭐ ${escapeHtml(g.name[lang] || (lang === "de" ? g.name.en : g.name.ar) || g.name.en || g.name.ar)}</option>`;
     });
     html += `</optgroup>`;
   }
   html += `<optgroup label="${escapeHtml(t("groupBuiltin"))}">`;
   Object.entries(BUILTIN_GUIDES).forEach(([k, g]) => {
-    html += `<option value="${k}">${escapeHtml(g.name[lang])}</option>`;
+    const lbl = (lang === "de" && DE_GUIDE_NAMES[k]) ? DE_GUIDE_NAMES[k] : (g.name[lang] || g.name.en || g.name.ar);
+    html += `<option value="${k}">${escapeHtml(lbl)}</option>`;
   });
   html += `</optgroup>`;
   html += `<option value="__custom__">${escapeHtml(t("otherOption"))}</option>`;
@@ -1001,7 +1044,7 @@ async function addVitalReading() {
 function getGuideArr(obj) {
   if (!obj) return [];
   if (Array.isArray(obj)) return obj;
-  return obj[lang] || obj.ar || obj.en || [];
+  return obj[lang] || (lang === "de" ? obj.en : obj.ar) || obj.en || obj.ar || [];
 }
 
 function renderDetailGuide(p) {
@@ -1178,7 +1221,7 @@ function printCurrentHandover() {
   const p = patients.find((x) => x.id === selectedPatientId);
   if (!p) return;
   const txt = document.getElementById("sbarOutput").value;
-  printClinicalReport(`Handover — ${p.bed}`, txt, handoverLang === "en" ? "ltr" : "rtl");
+  printClinicalReport(`Handover — ${p.bed}`, txt, handoverLang === "mix" ? "rtl" : "ltr");
 }
 
 function exportShiftReport() {
@@ -1208,7 +1251,7 @@ function renderShiftReportText() {
 
 function printShiftReport() {
   const txt = document.getElementById("shiftReportText").value;
-  printClinicalReport(activeReportTitle || t("reportModalTitle"), txt, shiftReportLang === "en" ? "ltr" : "rtl");
+  printClinicalReport(activeReportTitle || t("reportModalTitle"), txt, shiftReportLang === "mix" ? "rtl" : "ltr");
 }
 
 // ===================== SHIFT ARCHIVES & ANALYTICS =====================
@@ -1497,9 +1540,135 @@ function renderCustomTemplatesList() {
   }).join("");
 }
 
+// ===================== CUSTOM GOOGLE ACCOUNTS MANAGER (LOCAL-ONLY) =====================
+const GOOGLE_ACCOUNTS_KEY = "er_flow_saved_google_accounts_v1";
+const GOOGLE_ACCOUNTS_LOCK_KEY = "er_flow_google_accounts_lock_v1";
+
+function loadSavedGoogleAccounts() {
+  try {
+    const raw = localStorage.getItem(GOOGLE_ACCOUNTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((a) => a && typeof a.email === "string" && a.email.includes("@")) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSavedGoogleAccounts(list) {
+  try {
+    localStorage.setItem(GOOGLE_ACCOUNTS_KEY, JSON.stringify((list || []).slice(0, 20)));
+  } catch {}
+}
+
+function isGoogleAccountLockEnabled() {
+  try { return localStorage.getItem(GOOGLE_ACCOUNTS_LOCK_KEY) === "1"; } catch { return false; }
+}
+
+function toggleGoogleAccountLock(enabled) {
+  const list = loadSavedGoogleAccounts();
+  if (enabled && !list.length) {
+    const cb = document.getElementById("gAccLockCheckbox");
+    if (cb) cb.checked = false;
+    showToast(lang === "de"
+      ? "⚠️ Füge zuerst mindestens ein Google-Konto hinzu"
+      : (lang === "ar" ? "⚠️ أضف حساب Google واحداً على الأقل أولاً قبل تفعيل القفل" : "⚠️ Add at least one Google account first before enabling lock"));
+    return;
+  }
+  try { localStorage.setItem(GOOGLE_ACCOUNTS_LOCK_KEY, enabled ? "1" : "0"); } catch {}
+  showToast(enabled
+    ? (lang === "de" ? "🔒 Anmeldung auf deine gewählten Konten beschränkt" : (lang === "ar" ? "🔒 تم قصر الدخول على حسابات Google التي حددتها" : "🔒 Restricted sign-in to your chosen Google accounts"))
+    : (lang === "de" ? "🔓 Kontobeschränkung aufgehoben" : (lang === "ar" ? "🔓 تم إلغاء تقييد الحسابات" : "🔓 Account restriction disabled")));
+}
+
+function addSavedGoogleAccount(prefillEmail = "", prefillLabel = "", silent = false) {
+  const emailInp = document.getElementById("gAccEmailInput");
+  const labelInp = document.getElementById("gAccLabelInput");
+  const email = String(prefillEmail || emailInp?.value || "").trim().toLowerCase();
+  const label = String(prefillLabel || labelInp?.value || "").trim().slice(0, 48);
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!silent) {
+      showToast(lang === "de"
+        ? "⚠️ Bitte gültige Google-E-Mail-Adresse eingeben"
+        : (lang === "ar" ? "⚠️ أدخل بريداً إلكترونياً صحيحاً لحساب Google" : "⚠️ Please enter a valid Google email address"));
+    }
+    return;
+  }
+
+  const list = loadSavedGoogleAccounts();
+  const existing = list.find((a) => a.email.toLowerCase() === email);
+  if (existing) {
+    if (label) existing.label = label;
+  } else {
+    list.unshift({ email, label: label || email.split("@")[0], addedAt: Date.now() });
+  }
+  saveSavedGoogleAccounts(list);
+  if (!prefillEmail && emailInp) emailInp.value = "";
+  if (!prefillLabel && labelInp) labelInp.value = "";
+  renderSavedGoogleAccounts();
+  if (!silent) {
+    showToast(lang === "de"
+      ? `✅ Konto ${email} hinzugefügt`
+      : (lang === "ar" ? `✅ تمت إضافة الحساب ${email} لقائمتك` : `✅ Added ${email} to your Google accounts`));
+  }
+}
+
+function removeSavedGoogleAccount(email) {
+  const target = String(email || "").toLowerCase();
+  const next = loadSavedGoogleAccounts().filter((a) => a.email.toLowerCase() !== target);
+  saveSavedGoogleAccounts(next);
+  if (!next.length) {
+    try { localStorage.setItem(GOOGLE_ACCOUNTS_LOCK_KEY, "0"); } catch {}
+  }
+  renderSavedGoogleAccounts();
+  showToast(lang === "de" ? "Konto entfernt" : (lang === "ar" ? "تمت إزالة الحساب من القائمة" : "Account removed from list"));
+}
+
+function renderSavedGoogleAccounts() {
+  const cont = document.getElementById("savedGoogleAccountsList");
+  const cb = document.getElementById("gAccLockCheckbox");
+  if (cb) cb.checked = isGoogleAccountLockEnabled();
+  if (!cont) return;
+
+  const list = loadSavedGoogleAccounts();
+  const activeEmail = (cloudUser?.email || "").toLowerCase();
+
+  if (!list.length) {
+    cont.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:6px 2px;">
+      ${lang === "de"
+        ? "Noch keine Google-Konten gespeichert — füge oben deine gewünschte E-Mail hinzu."
+        : (lang === "ar"
+          ? "لم تضف حسابات Google مخصصة بعد — أضف بريدك أعلاه للدخول والتبديل السريع."
+          : "No custom Google accounts added yet — add your preferred Google email above.")}
+    </div>`;
+    return;
+  }
+
+  cont.innerHTML = list.map((acc) => {
+    const isActive = activeEmail && activeEmail === acc.email.toLowerCase();
+    const activeLbl = lang === "de" ? "✅ Aktiv" : (lang === "ar" ? "✅ متصل الآن" : "✅ Active");
+    const useLbl = lang === "de" ? "🔐 Anmelden" : (lang === "ar" ? "🔐 دخول بهذا الحساب" : "🔐 Sign In");
+    return `
+      <div class="g-acct-row ${isActive ? "active-acct" : ""}">
+        <div class="g-acct-meta">
+          <div class="g-acct-label">
+            👤 ${escapeHtml(acc.label || acc.email.split("@")[0])}
+            ${isActive ? `<span class="chip green" style="margin-inline-start:6px;">${activeLbl}</span>` : ""}
+          </div>
+          <div class="g-acct-email">${escapeHtml(acc.email)}</div>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          ${!isActive ? `<button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.handleGoogleSignIn('${escapeAttr(acc.email)}')">${useLbl}</button>` : ""}
+          <button type="button" class="btn btn-sm btn-danger" onclick="ERFlow.removeSavedGoogleAccount('${escapeAttr(acc.email)}')" title="Remove">🗑</button>
+        </div>
+      </div>`;
+  }).join("");
+}
+
 // ===================== CLOUD SYNC (FIREBASE AUTH + FIRESTORE) & BACKUP =====================
 function openCloudModal() {
   renderCloudAuthUI();
+  renderSavedGoogleAccounts();
   document.getElementById("cloudStatusMsg").textContent = "";
   openModal("cloudModal");
 }
@@ -1508,6 +1677,7 @@ function renderCloudAuthUI() {
   const area = document.getElementById("cloudAuthArea");
   const fbBox = document.getElementById("cloudStandaloneFallback");
   const fbLink = document.getElementById("cloudStandaloneLink");
+  renderSavedGoogleAccounts();
   if (!area) return;
 
   if (fbLink) fbLink.href = getStandaloneBrowserUrl();
@@ -1515,7 +1685,7 @@ function renderCloudAuthUI() {
 
   if (!isFirebaseReady()) {
     area.innerHTML = `<div style="font-size:12.5px;color:var(--yellow);font-weight:700;">
-      ⚠️ ${lang === "ar" ? "التطبيق يعمل حالياً في الوضع المحلي (IndexedDB فقط) لعدم توفر اتصال Firebase." : "Running in local IndexedDB-only mode (Firebase unavailable)."}
+      ⚠️ ${lang === "de" ? "Lokaler Modus (IndexedDB — Firebase nicht verfügbar)." : (lang === "ar" ? "التطبيق يعمل حالياً في الوضع المحلي (IndexedDB فقط) لعدم توفر اتصال Firebase." : "Running in local IndexedDB-only mode (Firebase unavailable).")}
     </div>`;
     return;
   }
@@ -1538,24 +1708,44 @@ function renderCloudAuthUI() {
   } else {
     area.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <button class="btn btn-primary" onclick="ERFlow.handleGoogleSignIn()">${t("btnSignInGoogle")}</button>
+        <button class="btn btn-primary" onclick="ERFlow.handleGoogleSignIn('')">${t("btnSignInGoogle")}</button>
       </div>`;
   }
 }
 
-async function handleGoogleSignIn() {
+async function handleGoogleSignIn(loginHintEmail = "") {
   const msg = document.getElementById("cloudStatusMsg");
-  msg.style.color = "var(--yellow)";
-  msg.textContent = lang === "ar" ? "⏳ جاري فتح نافذة تسجيل الدخول بحساب Google..." : "⏳ Opening Google Sign-In...";
+  const hint = String(loginHintEmail || "").trim();
+  if (msg) {
+    msg.style.color = "var(--yellow)";
+    msg.textContent = lang === "de"
+      ? `⏳ Google-Anmeldung wird geöffnet${hint ? " (" + hint + ")" : ""}...`
+      : (lang === "ar"
+        ? `⏳ جاري فتح نافذة تسجيل الدخول بحساب Google${hint ? " (" + hint + ")" : ""}...`
+        : `⏳ Opening Google Sign-In${hint ? " (" + hint + ")" : ""}...`);
+  }
   try {
-    await signInWithGoogle();
-    msg.style.color = "var(--green)";
-    msg.textContent = lang === "ar" ? "✅ تم تسجيل الدخول وتفعيل المزامنة الفورية!" : "✅ Signed in! Real-time sync active.";
-    showToast(lang === "ar" ? "تم تسجيل الدخول بحساب Google" : "Signed in with Google");
+    if (cloudUser && hint && (cloudUser.email || "").toLowerCase() !== hint.toLowerCase()) {
+      await signOutUser();
+      cloudUser = null;
+    }
+    const user = await signInWithGoogle(hint);
+    if (!user) return;
+    if (msg) {
+      msg.style.color = "var(--green)";
+      msg.textContent = lang === "de"
+        ? `✅ Angemeldet als ${user.email} — Echtzeit-Sync aktiv!`
+        : (lang === "ar"
+          ? `✅ تم تسجيل الدخول (${user.email}) وتفعيل المزامنة الفورية!`
+          : `✅ Signed in (${user.email})! Real-time sync active.`);
+    }
+    showToast(lang === "de" ? "Mit Google angemeldet" : (lang === "ar" ? "تم تسجيل الدخول بحساب Google" : "Signed in with Google"));
   } catch (err) {
     const code = err?.code || "";
-    msg.style.color = "var(--red)";
-    msg.textContent = "❌ " + (err?.message || String(err));
+    if (msg) {
+      msg.style.color = "var(--red)";
+      msg.textContent = "❌ " + (err?.message || String(err));
+    }
     if (["auth/popup-blocked", "auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/unauthorized-domain"].includes(code)) {
       const fbBox = document.getElementById("cloudStandaloneFallback");
       if (fbBox) fbBox.style.display = "block";
@@ -1812,7 +2002,8 @@ function printFormattedShift() {
 function printActiveReportFormatted() {
   const list = activeReportPatients || patients;
   if (!list.length) { showToast(lang === "ar" ? "لا توجد حالات للطباعة" : "No patients to print"); return; }
-  printFormattedShiftSheet(list, getGuideLabelByLang, shiftReportLang === "en" ? "en" : "ar", activeReportTitle);
+  const printLang = shiftReportLang === "de" ? "de" : (shiftReportLang === "en" ? "en" : "ar");
+  printFormattedShiftSheet(list, getGuideLabelByLang, printLang, activeReportTitle);
 }
 
 function copyShiftTransferLink() {
@@ -2091,6 +2282,26 @@ async function init() {
   if (fbInfo.ready) {
     observeAuth({
       onSignedIn: async (user) => {
+        const emailLower = String(user?.email || "").toLowerCase();
+        const savedList = loadSavedGoogleAccounts();
+        if (isGoogleAccountLockEnabled() && savedList.length > 0 && emailLower && !savedList.some((a) => a.email.toLowerCase() === emailLower)) {
+          await signOutUser();
+          cloudUser = null;
+          updateSyncBadge("local");
+          renderCloudAuthUI();
+          const errText = lang === "de"
+            ? `⛔ Konto (${user.email}) ist nicht in deiner erlaubten Google-Kontoliste.`
+            : (lang === "ar"
+              ? `⛔ الحساب (${user.email}) غير مدرج ضمن حسابات Google المسموحة في قائمتك.`
+              : `⛔ Account (${user.email}) is not in your allowed Google accounts list.`);
+          const msgEl = document.getElementById("cloudStatusMsg");
+          if (msgEl) { msgEl.style.color = "var(--red)"; msgEl.textContent = errText; }
+          showToast(errText);
+          return false;
+        }
+        if (emailLower) {
+          addSavedGoogleAccount(emailLower, user.displayName || "", true);
+        }
         cloudUser = user;
         updateSyncBadge("syncing");
         renderCloudAuthUI();
@@ -2167,6 +2378,7 @@ window.ERFlow = {
   setUiMode: (m) => applyUiMode(m, true),
   setViewType,
   toggleLanguage,
+  setLanguage: (l) => setLanguage(l, true),
   toggleDark,
   toggleSoundAlerts,
   toggleSimpleMenu,
@@ -2218,6 +2430,9 @@ window.ERFlow = {
   deleteCustomTemplate,
   resetCustomTemplateForm,
   openCloudModal,
+  addSavedGoogleAccount,
+  removeSavedGoogleAccount,
+  toggleGoogleAccountLock,
   handleGoogleSignIn,
   handleSignOut,
   forceCloudSync,

@@ -20,7 +20,7 @@ rules_version = '2';
 //    nameAr (string, 0..160), nameEn (string, 0..160, at least one non-empty),
 //    redFlags/history/exam/ddx/orders (lists, <= 40), updatedAt (int, 1..4102444800000)
 // 4. Collection userSettings/{userId}:
-//    ownerId (string, == userId, immutable, 1..128), uiMode ('simple'|'pro'), lang ('ar'|'en'),
+//    ownerId (string, == userId, immutable, 1..128), uiMode ('simple'|'pro'), lang ('ar'|'en'|'de'),
 //    theme ('light'|'dark'), viewType ('cards'|'table'), updatedAt (int, 1..4102444800000)
 //
 // Access Matrix (Strict Per-User Path Isolation — No Global ID Collisions):
@@ -160,7 +160,7 @@ service cloud.firestore {
         && data.ownerId == userId
         && isValidString(data.ownerId, 1, 128)
         && data.uiMode in ['simple', 'pro']
-        && data.lang in ['ar', 'en']
+        && data.lang in ['ar', 'en', 'de']
         && data.theme in ['light', 'dark']
         && data.viewType in ['cards', 'table']
         && isValidEpochMs(data.updatedAt);

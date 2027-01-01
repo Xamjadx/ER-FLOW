@@ -226,7 +226,7 @@ function sanitizeSettingsForFirestore(prefs, uid) {
   return {
     ownerId: uid,
     uiMode: prefs.uiMode === "pro" ? "pro" : "simple",
-    lang: prefs.lang === "en" ? "en" : "ar",
+    lang: ["ar", "en", "de"].includes(prefs.lang) ? prefs.lang : "ar",
     theme: prefs.theme === "dark" ? "dark" : "light",
     viewType: prefs.viewType === "table" ? "table" : "cards",
     updatedAt: clampTs(prefs.updatedAt, Date.now())
@@ -280,7 +280,7 @@ export function getStandaloneBrowserUrl() {
   return u.toString();
 }
 
-export async function signInWithGoogle() {
+export async function signInWithGoogle(loginHintEmail = "") {
   if (!firebaseReady || !auth) throw new Error("Firebase is not initialized");
   if (window.location.hostname === "127.0.0.1") {
     const u = new URL(window.location.href);
@@ -288,8 +288,11 @@ export async function signInWithGoogle() {
     window.location.replace(u.toString());
     return null;
   }
+  const hint = String(loginHintEmail || "").trim();
   const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: "select_account" });
+  const params = { prompt: "select_account" };
+  if (hint) params.login_hint = hint;
+  provider.setCustomParameters(params);
   const cred = await signInWithPopup(auth, provider);
   return cred.user;
 }
@@ -315,8 +318,12 @@ export function observeAuth(callbacks) {
       return;
     }
 
-    callbacks.onSignedIn?.(user);
+    const proceed = await callbacks.onSignedIn?.(user);
     const uid = user.uid;
+    if (proceed === false || auth?.currentUser?.uid !== uid) {
+      stopListeners();
+      return;
+    }
 
     // Authenticated connectivity probe on user's own settings doc
     try {
@@ -325,6 +332,12 @@ export function observeAuth(callbacks) {
       if (String(err?.message || "").toLowerCase().includes("the client is offline")) {
         callbacks.onStatus?.("offline");
       }
+    }
+
+    // Guard again after async probe in case user signed out or switched accounts
+    if (auth?.currentUser?.uid !== uid) {
+      stopListeners();
+      return;
     }
 
     // 1. User-scoped Patients listener

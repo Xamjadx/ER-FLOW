@@ -39,32 +39,35 @@ export function createLabsController(ctx) {
   let statusBanner = { msg: "", tone: "" };
 
   const isAr = () => ctx.getLang() === "ar";
+  const isDe = () => ctx.getLang() === "de";
   const esc = (s) => ctx.escapeHtml(s);
 
   function statusMeta(status) {
     const ar = isAr();
+    const de = isDe();
     switch (status) {
       case "crit_high":
-        return { cls: "lab-crit", label: ar ? "🚨 حرج مرتفع ↑↑" : "🚨 Crit High ↑↑", short: "↑↑" };
+        return { cls: "lab-crit", label: de ? "🚨 Kritisch hoch ↑↑" : (ar ? "🚨 حرج مرتفع ↑↑" : "🚨 Crit High ↑↑"), short: "↑↑" };
       case "high":
-        return { cls: "lab-high", label: ar ? "🔴 زائد ↑" : "🔴 High ↑", short: "↑" };
+        return { cls: "lab-high", label: de ? "🔴 Erhöht ↑" : (ar ? "🔴 زائد ↑" : "🔴 High ↑"), short: "↑" };
       case "crit_low":
-        return { cls: "lab-crit", label: ar ? "🚨 حرج منخفض ↓↓" : "🚨 Crit Low ↓↓", short: "↓↓" };
+        return { cls: "lab-crit", label: de ? "🚨 Kritisch niedrig ↓↓" : (ar ? "🚨 حرج منخفض ↓↓" : "🚨 Crit Low ↓↓"), short: "↓↓" };
       case "low":
-        return { cls: "lab-low", label: ar ? "🔵 ناقص ↓" : "🔵 Low ↓", short: "↓" };
+        return { cls: "lab-low", label: de ? "🔵 Erniedrigt ↓" : (ar ? "🔵 ناقص ↓" : "🔵 Low ↓"), short: "↓" };
       default:
-        return { cls: "lab-normal", label: ar ? "🟢 طبيعي ✓" : "🟢 Normal ✓", short: "✓" };
+        return { cls: "lab-normal", label: de ? "🟢 Normalbereich ✓" : (ar ? "🟢 طبيعي ✓" : "🟢 Normal ✓"), short: "✓" };
     }
   }
 
   function statusOptionsHtml(selected) {
     const ar = isAr();
+    const de = isDe();
     const opts = [
-      { v: "normal", t: ar ? "🟢 طبيعي (Normal)" : "🟢 Normal Range" },
-      { v: "high", t: ar ? "🔴 زائد (High ↑)" : "🔴 High ↑" },
-      { v: "crit_high", t: ar ? "🚨 حرج مرتفع (Crit ↑↑)" : "🚨 Critical High ↑↑" },
-      { v: "low", t: ar ? "🔵 ناقص (Low ↓)" : "🔵 Low ↓" },
-      { v: "crit_low", t: ar ? "🚨 حرج منخفض (Crit ↓↓)" : "🚨 Critical Low ↓↓" }
+      { v: "normal", t: de ? "🟢 Normalbereich" : (ar ? "🟢 طبيعي (Normal)" : "🟢 Normal Range") },
+      { v: "high", t: de ? "🔴 Erhöht (High ↑)" : (ar ? "🔴 زائد (High ↑)" : "🔴 High ↑") },
+      { v: "crit_high", t: de ? "🚨 Kritisch hoch (↑↑)" : (ar ? "🚨 حرج مرتفع (Crit ↑↑)" : "🚨 Critical High ↑↑") },
+      { v: "low", t: de ? "🔵 Erniedrigt (Low ↓)" : (ar ? "🔵 ناقص (Low ↓)" : "🔵 Low ↓") },
+      { v: "crit_low", t: de ? "🚨 Kritisch niedrig (↓↓)" : (ar ? "🚨 حرج منخفض (Crit ↓↓)" : "🚨 Critical Low ↓↓") }
     ];
     return opts.map((o) => `<option value="${o.v}" ${o.v === selected ? "selected" : ""}>${o.t}</option>`).join("");
   }
