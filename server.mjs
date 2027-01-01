@@ -49,7 +49,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
-      "Cache-Control": ext === ".html" || ext === ".json" ? "no-cache" : "public, max-age=3600"
+      "Cache-Control": "no-cache"
     });
     res.end(data);
   });

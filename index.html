@@ -10,7 +10,7 @@
   <title>نبض الطوارئ | ER-Flow Command</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M8 34h12l6-16 8 30 6-14h16' fill='none' stroke='%23ef4444' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/styles.css?v=3.2" />
 </head>
 <body class="mode-simple">
 
@@ -40,6 +40,9 @@
         <span class="sync-dot"></span>
         <span id="syncText">محلي (IndexedDB)</span>
       </button>
+
+      <!-- Prominent Smart Scan (Photo OCR / Free Text) Button — Visible in Simple & Pro -->
+      <button class="btn btn-sm btn-success" onclick="ERFlow.smartIntake.open()" data-i18n="btnSmartScan">📷 مسح ذكي</button>
 
       <!-- Pro Mode Direct Buttons -->
       <button class="btn btn-sm btn-danger pro-only" onclick="ERFlow.codeBlue.open()" data-i18n="btnCodeBlue">🚨 Code Blue</button>
@@ -719,6 +722,82 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js"></script>
+  <!-- ===================== SMART SCAN (PHOTO OCR + FREE TEXT + VOICE) MODAL ===================== -->
+  <div id="smartIntakeModal" class="modal-backdrop">
+    <div class="modal" style="max-width:920px;">
+      <div class="modal-header">
+        <h2 data-i18n="smartModalTitle">📷 المسح الذكي (تصوير ورقة خط يد / نص حر → تعبئة تلقائية)</h2>
+        <button class="btn btn-sm" onclick="ERFlow.closeModal('smartIntakeModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Gemini Key Status & Collapsible Settings -->
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <span id="smartKeyBadge" class="chip yellow">⚙️ Gemini API</span>
+          <button type="button" class="btn btn-sm" onclick="ERFlow.smartIntake.toggleKeyPanel()">🔑 إعدادات مفتاح Gemini (لقراءة خط اليد بالصورة)</button>
+        </div>
+
+        <div id="smartKeyPanel" class="guide-section" style="display:none;">
+          <h4 style="margin-bottom:6px;">🔑 مفتاح Google AI Studio (Gemini API Key — يُحفظ على جهازك فقط)</h4>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">
+            لتحويل صور أوراق الملاحظات المكتوبة بخط اليد (عربي + إنجليزي) عبر <b>Gemini AI (gemini-helium)</b>، احصل على مفتاح مجاني من
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:700;">aistudio.google.com/apikey</a>
+            والصقه هنا. لا يُرفع المفتاح أبداً إلى السحابة ولا تُحفظ صورك على الخادم (<code>store: false</code>).
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="smartGeminiKey" type="password" dir="ltr" class="search-input" placeholder="AIzaSy..." />
+            <button type="button" class="btn btn-primary btn-sm" onclick="ERFlow.smartIntake.saveKeyFromInput()">💾 حفظ المفتاح محلياً</button>
+          </div>
+        </div>
+
+        <!-- Step 1A: Handwritten Paper Photo Upload / Camera -->
+        <div class="smart-dropzone">
+          <div>
+            <div style="font-size:13.5px;font-weight:800;">📸 1) تصوير أو رفع ورقة ملاحظات (خط يد عربي / إنجليزي)</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">إذا انقطع الإنترنت أو نفدت البطارية، اكتب على ورق ثم صوّرها هنا ليحولها Gemini تلقائياً لبطاقات مرضى بعد مراجعتك.</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+              <span>📷 كاميرا / تصوير</span>
+              <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="ERFlow.smartIntake.handleImageSelected(event)" />
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              <span>🖼️ اختيار صورة</span>
+              <input type="file" accept="image/*" style="display:none;" onchange="ERFlow.smartIntake.handleImageSelected(event)" />
+            </label>
+          </div>
+        </div>
+
+        <div id="smartImagePreviewWrap" class="smart-preview-wrap">
+          <img id="smartImagePreview" class="smart-preview-img" alt="Note preview" />
+          <div style="flex:1;font-size:12.5px;font-weight:700;">✅ صورة الورقة جاهزة للقراءة الذكية عبر Gemini Vision OCR</div>
+          <button type="button" class="btn btn-sm btn-danger" onclick="ERFlow.smartIntake.clearAttachedImage()">🗑 إزالة الصورة</button>
+        </div>
+
+        <!-- Step 1B: Free Clinical Text / Voice Dictation -->
+        <div class="guide-section" style="margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+            <h4 style="margin:0;">📝 2) أو اكتب / الصق نصاً حراً (مريض واحد أو عدة مرضى — افصل بينهم بـ <code>---</code>)</h4>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="smartVoiceBtn" class="btn btn-sm" onclick="ERFlow.smartIntake.toggleVoiceDictation()">🎙️ إملاء صوتي</button>
+              <button type="button" class="btn btn-sm" onclick="ERFlow.smartIntake.fillSampleText()">🧪 مثال سريع (مريضان)</button>
+            </div>
+          </div>
+          <textarea id="smartFreeText" class="sbar-box" style="min-height:130px;" placeholder="مثال: Resus 2 M/64 ضغط 86/52 نبض 126 أكسجين 89% حرارة 39.1 اشتباه Sepsis أعطي 1L NS و Ceftriaxone 2g مطلوب VBG + Blood cultures + استشارة ICU"></textarea>
+        </div>
+
+        <!-- Analyze Actions -->
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-primary" onclick="ERFlow.smartIntake.runOfflineParse()">⚡ تحليل النص فوراً (أوفلاين مجاني بدون مفتاح)</button>
+          <button type="button" class="btn btn-purple" onclick="ERFlow.smartIntake.runGeminiExtract()">✨ قراءة الصورة / النص بـ Gemini AI (خط يد + ذكاء اصطناعي)</button>
+        </div>
+        <div id="smartStatusMsg" style="margin-top:8px;font-size:12.5px;font-weight:700;"></div>
+
+        <!-- Step 2: Interactive Editable Review Area -->
+        <div id="smartReviewContainer"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js?v=3.2"></script>
 </body>
 </html>

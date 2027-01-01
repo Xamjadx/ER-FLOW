@@ -1,7 +1,8 @@
-// ER-Flow Command v3.1 Offline-First Service Worker
-// Caches static app assets for offline hospital ER operation while bypassing Firebase/Auth API calls.
+// ER-Flow Command v3.2 Offline-First Service Worker
+// Uses Network-First for all same-origin app assets so HTML/JS/CSS always stay in sync on updates,
+// while falling back seamlessly to offline cache when hospital Wi-Fi drops.
 
-const CACHE_NAME = "er-flow-v3-1";
+const CACHE_NAME = "er-flow-v3-2";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -18,7 +19,9 @@ const STATIC_ASSETS = [
   "./js/handover.js",
   "./js/code-blue.js",
   "./js/qr-handoff.js",
-  "./js/bundles.js"
+  "./js/bundles.js",
+  "./js/smart-intake.js",
+  "./js/smart-intake-ui.js"
 ];
 
 self.addEventListener("install", (event) => {
@@ -42,34 +45,19 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Never intercept cross-origin Firebase / Google Auth / Firestore requests
+  // Never intercept cross-origin Firebase / Google Auth / Gemini API requests
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML & config so updates arrive immediately when online, fallback to cache offline
-  if (req.mode === "navigate" || url.pathname.endsWith(".json") || url.pathname.endsWith(".html")) {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match(req).then((r) => r || caches.match("./index.html")))
-    );
-    return;
-  }
-
-  // Stale-while-revalidate for JS & CSS
+  // Network-first with offline cache fallback for all same-origin app files
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const netFetch = fetch(req)
-        .then((res) => {
+    fetch(req, { cache: "no-cache" })
+      .then((res) => {
+        if (res && res.ok) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
-          return res;
-        })
-        .catch(() => cached);
-      return cached || netFetch;
-    })
+        }
+        return res;
+      })
+      .catch(() => caches.match(req).then((r) => r || (req.mode === "navigate" ? caches.match("./index.html") : undefined)))
   );
 });

@@ -27,6 +27,7 @@ import { buildPatientHandover, buildShiftReport, exportPatientsCsv, printClinica
 import { createCodeBlueController, playClinicalBeep } from "./code-blue.js";
 import { encodeShiftTransferCode, decodeShiftTransferCode, buildShiftTransferUrl } from "./qr-handoff.js";
 import { ORDER_BUNDLES, QUICK_MED_CHIPS } from "./bundles.js";
+import { createSmartIntakeController } from "./smart-intake-ui.js";
 
 // ===================== STATE =====================
 let lang = "ar";
@@ -1868,6 +1869,91 @@ function checkOverdueAudioAlerts() {
   }
 }
 
+async function commitSmartPatients(selectedDrafts, mergeByBed = true) {
+  const now = Date.now();
+  let added = 0;
+  let merged = 0;
+  const touchedPatients = [];
+
+  for (let i = 0; i < selectedDrafts.length; i++) {
+    const d = selectedDrafts[i];
+    const bedNorm = (d.bed || "").trim().toLowerCase();
+    const existing = mergeByBed && bedNorm
+      ? patients.find((p) => (p.bed || "").trim().toLowerCase() === bedNorm)
+      : null;
+
+    if (existing) {
+      if (d.age && !existing.age) existing.age = String(d.age);
+      if (d.status === "red") existing.status = "red";
+      if (d.workingDx) existing.workingDx = existing.workingDx ? `${existing.workingDx} / ${d.workingDx}` : d.workingDx;
+      if (d.givenMeds) existing.givenMeds = existing.givenMeds ? `${existing.givenMeds}; ${d.givenMeds}` : d.givenMeds;
+      if (d.notes) existing.notes = existing.notes ? `${existing.notes}\n${d.notes}` : d.notes;
+      if (d.vitals) {
+        existing.vitalsHistory = existing.vitalsHistory || [];
+        existing.vitalsHistory.push({ ...d.vitals, ts: now + i });
+      }
+      if (Array.isArray(d.tasks) && d.tasks.length) {
+        existing.tasks = existing.tasks || [];
+        d.tasks.forEach((tk) => {
+          if (tk.text && !existing.tasks.some((ex) => ex.text.toLowerCase() === tk.text.toLowerCase())) {
+            existing.tasks.push({ id: `t-${now}-${i}-${Math.floor(Math.random() * 10000)}`, text: tk.text, done: false });
+          }
+        });
+      }
+      existing.updatedAt = now + i;
+      touchedPatients.push(existing);
+      merged++;
+    } else {
+      const newP = {
+        id: `p-${now}-${i}-${Math.floor(Math.random() * 10000)}`,
+        bed: d.bed || `Bed ${patients.length + 1}`,
+        age: String(d.age ?? ""),
+        sex: d.sex === "F" ? "F" : "M",
+        status: ["red", "yellow", "green", "gray"].includes(d.status) ? d.status : "yellow",
+        complaint: d.complaint || "__custom__",
+        customComplaint: d.customComplaint || "",
+        workingDx: d.workingDx || "",
+        disposition: d.disposition || "workup",
+        consultTeam: d.consultTeam || "none",
+        givenMeds: d.givenMeds || "",
+        contingency: d.contingency || "",
+        intervalMin: d.intervalMin || STATUS_META[d.status]?.defaultMin || 30,
+        createdAt: now + i,
+        updatedAt: now + i,
+        notes: d.notes || "",
+        vitalsHistory: d.vitals ? [{ ...d.vitals, ts: now + i }] : [],
+        checkedItems: [],
+        tasks: Array.isArray(d.tasks) ? d.tasks : []
+      };
+      patients.unshift(newP);
+      touchedPatients.push(newP);
+      added++;
+    }
+  }
+
+  await localDB.replaceAllPatients(patients);
+  renderBoard();
+  if (cloudUser && touchedPatients.length) {
+    updateSyncBadge("syncing");
+    cloudUpsertPatients(touchedPatients)
+      .then(() => updateSyncBadge(navigator.onLine ? "connected" : "offline"))
+      .catch(() => updateSyncBadge("error"));
+  }
+  return { added, merged };
+}
+
+const smartIntake = createSmartIntakeController({
+  getLang: () => lang,
+  t,
+  escapeHtml,
+  openModal,
+  closeModal,
+  showToast,
+  getAllGuides,
+  getPatients: () => patients,
+  commitSmartPatients
+});
+
 // ===================== KEYBOARD SHORTCUTS & GLOBAL EVENTS =====================
 document.querySelectorAll(".modal-backdrop").forEach((bd) => {
   bd.addEventListener("click", (e) => { if (e.target === bd) bd.classList.remove("open"); });
@@ -1887,6 +1973,7 @@ document.addEventListener("keydown", (e) => {
 
   if (e.key === "/") { e.preventDefault(); document.getElementById("searchInput")?.focus(); }
   else if (e.key.toLowerCase() === "n") { e.preventDefault(); openAddModal(); }
+  else if (e.key.toLowerCase() === "s") { e.preventDefault(); smartIntake.open(); }
   else if (e.key.toLowerCase() === "c") { e.preventDefault(); calcs.openCalcModal(); }
   else if (e.key.toLowerCase() === "a") { e.preventDefault(); openArchivesModal(); }
   else if (e.key.toLowerCase() === "b") { e.preventDefault(); codeBlue.open(); }
@@ -2096,7 +2183,8 @@ window.ERFlow = {
   addCalcOrder,
   renderBoard,
   calcs,
-  codeBlue
+  codeBlue,
+  smartIntake
 };
 
 init();
