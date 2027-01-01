@@ -346,18 +346,92 @@ body.mode-simple .stat-pill .num { font-size: 15px; }
 body.mode-simple .patients-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 
 .card {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 13px 14px; box-shadow: var(--shadow); border-inline-start: 6px solid var(--gray);
-  display: flex; flex-direction: column; gap: 9px; position: relative;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius);
+  padding: 13px 14px; padding-inline-start: 24px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 9px; position: relative; overflow: hidden;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+.card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: 0;
+  width: 14px;
+  background: linear-gradient(180deg, #94a3b8, #64748b);
+  pointer-events: none;
+  z-index: 1;
 }
 .card:hover { box-shadow: var(--shadow-lg); }
-.card.t-red { border-inline-start-color: var(--red); }
-.card.t-yellow { border-inline-start-color: var(--yellow); }
-.card.t-green { border-inline-start-color: var(--green); }
-.card.t-gray { border-inline-start-color: var(--gray); }
 
-body.mode-simple .card { padding: 12px; gap: 8px; cursor: pointer; }
+/* Red (Critical) — Bold Fast Pulse */
+.card.t-red {
+  border-color: rgba(220, 38, 38, 0.45);
+  animation: triageCardGlowRed 0.85s ease-in-out infinite;
+}
+.card.t-red::before {
+  background: linear-gradient(180deg, #f87171 0%, #ef4444 45%, #b91c1c 100%);
+  animation: triageBarRed 0.85s ease-in-out infinite;
+}
+
+/* Yellow (Urgent) — Bold Medium Pulse */
+.card.t-yellow {
+  border-color: rgba(217, 119, 6, 0.42);
+  animation: triageCardGlowYellow 1.8s ease-in-out infinite;
+}
+.card.t-yellow::before {
+  background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 48%, #d97706 100%);
+  animation: triageBarYellow 1.8s ease-in-out infinite;
+}
+
+/* Green (Improved) — Bold Slow Calm Pulse */
+.card.t-green {
+  border-color: rgba(5, 150, 105, 0.36);
+  animation: triageCardGlowGreen 3.4s ease-in-out infinite;
+}
+.card.t-green::before {
+  background: linear-gradient(180deg, #34d399 0%, #10b981 50%, #059669 100%);
+  animation: triageBarGreen 3.4s ease-in-out infinite;
+}
+
+/* Gray (Stable/Waiting) — Bold Completely Static */
+.card.t-gray {
+  border-color: var(--border);
+  animation: none;
+}
+.card.t-gray::before {
+  background: linear-gradient(180deg, #94a3b8 0%, #64748b 100%);
+  animation: none;
+}
+
+@keyframes triageBarRed {
+  0%, 100% { opacity: 1; filter: brightness(1.18) saturate(1.25); box-shadow: 0 0 18px rgba(239, 68, 68, 0.85); }
+  50% { opacity: 0.48; filter: brightness(0.82); box-shadow: 0 0 4px rgba(239, 68, 68, 0.25); }
+}
+@keyframes triageCardGlowRed {
+  0%, 100% { box-shadow: var(--shadow), 0 0 0 2px rgba(239, 68, 68, 0.32), 0 4px 16px rgba(220, 38, 38, 0.22); }
+  50% { box-shadow: var(--shadow), 0 0 0 0 rgba(239, 68, 68, 0.05); }
+}
+
+@keyframes triageBarYellow {
+  0%, 100% { opacity: 1; filter: brightness(1.12) saturate(1.15); box-shadow: 0 0 14px rgba(245, 158, 11, 0.7); }
+  50% { opacity: 0.58; filter: brightness(0.88); box-shadow: 0 0 3px rgba(245, 158, 11, 0.18); }
+}
+@keyframes triageCardGlowYellow {
+  0%, 100% { box-shadow: var(--shadow), 0 0 0 1.5px rgba(245, 158, 11, 0.26), 0 3px 12px rgba(217, 119, 6, 0.16); }
+  50% { box-shadow: var(--shadow), 0 0 0 0 rgba(245, 158, 11, 0.04); }
+}
+
+@keyframes triageBarGreen {
+  0%, 100% { opacity: 1; filter: brightness(1.08); box-shadow: 0 0 10px rgba(16, 185, 129, 0.5); }
+  50% { opacity: 0.68; filter: brightness(0.92); box-shadow: 0 0 2px rgba(16, 185, 129, 0.12); }
+}
+@keyframes triageCardGlowGreen {
+  0%, 100% { box-shadow: var(--shadow), 0 0 0 1px rgba(16, 185, 129, 0.2); }
+  50% { box-shadow: var(--shadow), 0 0 0 0 rgba(16, 185, 129, 0.03); }
+}
+
+body.mode-simple .card { padding: 12px 13px; padding-inline-start: 23px; gap: 8px; cursor: pointer; }
 body.mode-simple .card:hover { transform: translateY(-1px); }
 
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -392,6 +466,23 @@ body.mode-simple .card:hover { transform: translateY(-1px); }
 .st-dot.c-yellow { background: #f59e0b; }
 .st-dot.c-green { background: #10b981; }
 .st-dot.c-gray { background: #64748b; }
+.st-dot.c-red.active { animation: triageDotRed 0.85s ease-in-out infinite; }
+.st-dot.c-yellow.active { animation: triageDotYellow 1.8s ease-in-out infinite; }
+.st-dot.c-green.active { animation: triageDotGreen 3.4s ease-in-out infinite; }
+.st-dot.c-gray.active { animation: none; }
+
+@keyframes triageDotRed {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.75); transform: scale(1.16); }
+  50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); transform: scale(1.04); }
+}
+@keyframes triageDotYellow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.65); transform: scale(1.14); }
+  50% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0); transform: scale(1.05); }
+}
+@keyframes triageDotGreen {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); transform: scale(1.12); }
+  50% { box-shadow: 0 0 0 4px rgba(16, 185, 129, 0); transform: scale(1.06); }
+}
 
 /* Simple Mode Compact Vitals Pill Bar */
 .simple-vitals-bar {
@@ -471,11 +562,11 @@ body.mode-simple .card:hover { transform: translateY(-1px); }
 .board-table th { background: var(--surface-2); padding: 10px 8px; font-weight: 800; color: var(--text-muted); border-bottom: 1px solid var(--border); }
 .board-table td { padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .board-table tr:hover td { background: var(--surface-2); }
-.status-bar-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 6px; }
-.status-bar-dot.red { background: var(--red); }
-.status-bar-dot.yellow { background: var(--yellow); }
-.status-bar-dot.green { background: var(--green); }
-.status-bar-dot.gray { background: var(--gray); }
+.status-bar-dot { display: inline-block; width: 13px; height: 13px; border-radius: 50%; margin-inline-end: 7px; vertical-align: middle; }
+.status-bar-dot.red { background: var(--red); animation: triageDotRed 0.85s ease-in-out infinite; }
+.status-bar-dot.yellow { background: var(--yellow); animation: triageDotYellow 1.8s ease-in-out infinite; }
+.status-bar-dot.green { background: var(--green); animation: triageDotGreen 3.4s ease-in-out infinite; }
+.status-bar-dot.gray { background: var(--gray); animation: none; }
 
 /* ===================== MODALS ===================== */
 .modal-backdrop {
@@ -1291,7 +1382,8 @@ body.mode-simple .patients-grid {
     grid-template-columns: 1fr;
     gap: 10px;
   }
-  .card { padding: 11px; }
+  .card { padding: 11px 12px; padding-inline-start: 21px; }
+  .card::before { width: 12px; }
   .st-dot { width: 22px; height: 22px; }
   .card-footer { gap: 5px; }
   .card-footer .btn { flex: 1 1 calc(50% - 5px); justify-content: center; min-height: 36px; }
