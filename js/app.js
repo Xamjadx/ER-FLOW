@@ -25,7 +25,12 @@ import {
 import { createCalculatorsController } from "./calculators.js";
 import { buildPatientHandover, buildShiftReport, exportPatientsCsv, printClinicalReport, printFormattedShiftSheet } from "./handover.js";
 import { createCodeBlueController, playClinicalBeep } from "./code-blue.js";
-import { encodeShiftTransferCode, decodeShiftTransferCode, buildShiftTransferUrl } from "./qr-handoff.js";
+import {
+  encodeShiftTransferCodeAsync,
+  decodeShiftTransferCodeAsync,
+  buildShiftTransferUrlAsync,
+  buildCameraFriendlyQrBatches
+} from "./qr-handoff.js";
 import { ORDER_BUNDLES, QUICK_MED_CHIPS } from "./bundles.js";
 import { createSmartIntakeController } from "./smart-intake-ui.js";
 import {
@@ -39,7 +44,7 @@ import { getAbnormalLabsFromPatient, formatLabFlagArrow, evaluateLabStatus } fro
 import { GOLDEN_MILESTONES, getPatientGoldenMilestones, evaluateMilestone, renderGoldenCardChips } from "./golden-time.js";
 import { getDischargeTemplate, buildDischargePlainText, printDischargeSheet } from "./discharge.js";
 import { runClinicalSafetyCheck } from "./safety-check.js";
-import { generateQrSvg } from "./qrcode-gen.js";
+import { generateQrSvg, generateQrCanvasDataUrl } from "./qrcode-gen.js";
 
 // ===================== STATE =====================
 let lang = "ar";
@@ -2387,19 +2392,19 @@ function printActiveReportFormatted() {
   printFormattedShiftSheet(list, getGuideLabelByLang, printLang, activeReportTitle);
 }
 
-function copyShiftTransferLink() {
+async function copyShiftTransferLink() {
   const list = activeReportPatients || patients;
   if (!list.length) { showToast(lang === "ar" ? "لا توجد حالات للنقل" : "No patients to transfer"); return; }
-  const { url } = buildShiftTransferUrl(list);
+  const { url } = await buildShiftTransferUrlAsync(list);
   const ta = document.getElementById("transferCodeInput");
   if (ta) ta.value = url;
   copyText(url, lang === "ar" ? "🔗 تم نسخ رابط نقل المناوبة — أرسله للطبيب المستلم!" : "🔗 Shift transfer link copied!");
 }
 
-function copyShiftTransferCode() {
+async function copyShiftTransferCode() {
   const list = activeReportPatients || patients;
   if (!list.length) { showToast(lang === "ar" ? "لا توجد حالات للنقل" : "No patients to transfer"); return; }
-  const code = encodeShiftTransferCode(list);
+  const code = await encodeShiftTransferCodeAsync(list);
   const ta = document.getElementById("transferCodeInput");
   if (ta) ta.value = code;
   copyText(code, lang === "ar" ? "📋 تم نسخ كود نقل المناوبة!" : "📋 Shift transfer code copied!");
@@ -2409,31 +2414,42 @@ async function importShiftTransferFromBox(rawOverride = null) {
   const raw = rawOverride || document.getElementById("transferCodeInput")?.value || "";
   if (!raw.trim()) { showToast(lang === "ar" ? "الصق كود أو رابط النقل أولاً" : "Paste a transfer code or link first"); return; }
   try {
-    const incoming = decodeShiftTransferCode(raw, calcScores);
+    const incoming = await decodeShiftTransferCodeAsync(raw, calcScores);
     if (!incoming.length) throw new Error("Empty shift");
-    const q = lang === "ar"
-      ? `استيراد ${incoming.length} حالة من المناوبة المستلمة وإضافتها إلى لوحتك؟`
-      : `Import ${incoming.length} handed-over patients onto your board?`;
+    const bedList = incoming.map((x) => x.bed).join("، ");
+    const q = lang === "de"
+      ? `${incoming.length} Patienten aus der Übergabe importieren (${bedList})?`
+      : (lang === "ar"
+        ? `استيراد ${incoming.length} حالة من المناوبة المستلمة (${bedList}) إلى لوحتك؟`
+        : `Import ${incoming.length} handed-over patient(s) (${bedList}) onto your board?`);
     if (!confirm(q)) return;
-    patients = [...incoming, ...patients];
+
+    // Deduplicate if user accidentally rescans the exact same QR slide
+    const existingKeys = new Set(patients.map((x) => `${(x.bed || "").toLowerCase()}|${x.age}|${x.complaint}`));
+    const fresh = incoming.filter((inc) => !existingKeys.has(`${(inc.bed || "").toLowerCase()}|${inc.age}|${inc.complaint}`));
+    const toAdd = fresh.length ? fresh : incoming;
+
+    patients = [...toAdd, ...patients];
     await localDB.replaceAllPatients(patients);
     if (cloudUser) {
       updateSyncBadge("syncing");
-      cloudUpsertPatients(incoming)
+      cloudUpsertPatients(toAdd)
         .then(() => updateSyncBadge(navigator.onLine ? "connected" : "offline"))
         .catch(() => updateSyncBadge("error"));
     }
     renderBoard();
     closeModal("reportModal");
-    showToast(lang === "ar" ? `✅ تم استلام ${incoming.length} حالة بنجاح!` : `✅ Imported ${incoming.length} handed-over cases!`);
+    showToast(lang === "ar" ? `✅ تم استلام ${toAdd.length} حالة بنجاح!` : `✅ Imported ${toAdd.length} handed-over case(s)!`);
   } catch {
     showToast(lang === "ar" ? "❌ كود أو رابط النقل غير صالح" : "❌ Invalid shift transfer code/link");
   }
 }
 
-// ===================== v4.0 VISUAL OFFLINE QR SHIFT HANDOFF =====================
+// ===================== v4.1 CAMERA-FRIENDLY OFFLINE QR SHIFT HANDOFF =====================
 let qrScanStream = null;
 let qrScanRaf = null;
+let activeQrSlides = []; // [{ title, subtitle, url, dataUrl, version, size }]
+let activeQrIndex = 0;
 
 function stopQrCameraScan() {
   if (qrScanRaf) { cancelAnimationFrame(qrScanRaf); qrScanRaf = null; }
@@ -2443,53 +2459,175 @@ function stopQrCameraScan() {
   }
 }
 
-function showShiftQrCode() {
+function getCanonicalAppOrigin() {
+  // Always prefer live HTTPS origin when on deployed host; fallback cleanly to current origin
+  if (location.protocol === "https:") return `${location.origin}${location.pathname}`;
+  return `${location.origin}${location.pathname}`;
+}
+
+function buildQrSlideData(url, title, subtitle) {
+  const rendered = generateQrCanvasDataUrl(url, { border: 4 });
+  let imgSrc = rendered.dataUrl;
+  let version = rendered.version;
+  let size = rendered.size;
+  if (!imgSrc) {
+    const svgRes = generateQrSvg(url, { border: 4, maxPx: 320 });
+    imgSrc = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgRes.svg);
+    version = svgRes.version;
+    size = svgRes.size;
+  }
+  return { title, subtitle, url, dataUrl: imgSrc, version, size };
+}
+
+function renderActiveQrBox() {
+  const cont = document.getElementById("shiftQrContainer");
+  if (!cont || !activeQrSlides.length) return;
+  const slide = activeQrSlides[activeQrIndex] || activeQrSlides[0];
+  const total = activeQrSlides.length;
+  const isDe = lang === "de";
+  const isAr = lang === "ar";
+  const ta = document.getElementById("transferCodeInput");
+  if (ta && slide.url.includes("handoff=")) ta.value = slide.url;
+
+  const navHtml = total > 1 ? `
+    <div style="display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-sm" onclick="ERFlow.stepQrSlide(-1)" ${activeQrIndex === 0 ? "disabled" : ""}>◀ ${isAr ? "السابق" : "Prev"}</button>
+      <span class="chip purple" style="font-size:12.5px;">QR ${activeQrIndex + 1} / ${total}</span>
+      <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.stepQrSlide(1)" ${activeQrIndex === total - 1 ? "disabled" : ""}>${isAr ? "التالي" : "Next"} ▶</button>
+    </div>` : "";
+
+  cont.style.display = "block";
+  cont.innerHTML = `
+    <div class="qr-box">
+      <div style="font-size:13.5px;font-weight:900;color:var(--primary);">${escapeHtml(slide.title)}</div>
+      <div style="font-size:12px;color:var(--text-muted);font-weight:700;">${escapeHtml(slide.subtitle)}</div>
+      ${navHtml}
+      <div class="qr-svg-frame" onclick="ERFlow.openQrFullscreen()" style="cursor:zoom-in;" title="${isAr ? "اضغط لتكبير QR ملء الشاشة" : "Tap for fullscreen scan mode"}">
+        <img class="qr-img" src="${slide.dataUrl}" alt="ER-Flow Triage QR Code" />
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
+        <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.openQrFullscreen()">🔍 ${isDe ? "Vollbild zum Scannen" : (isAr ? "تكبير ملء الشاشة للمسح" : "Fullscreen Scan Mode")}</button>
+        <button type="button" class="btn btn-sm" onclick="ERFlow.downloadCurrentQrPng()">📥 ${isDe ? "PNG speichern" : (isAr ? "حفظ PNG" : "Save PNG")}</button>
+        <button type="button" class="btn btn-sm" onclick="document.getElementById('shiftQrContainer').style.display='none'">✕ ${t("btnHide")}</button>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);max-width:440px;">
+        📷 ${isDe
+          ? `Optimiert für jede normale Smartphone-Kamera (V${slide.version} • ${slide.size}×${slide.size}). Einfach mit iPhone/Android-Kamera scannen!`
+          : (isAr
+            ? `كود مضغوط وعالي التباين (V${slide.version} • ${slide.size}×${slide.size}) ليربط فوراً مع كاميرا الآيفون والأندرويد العادية • محلي 100% (Zero-PHI).`
+            : `Compressed high-contrast QR (V${slide.version} • ${slide.size}×${slide.size}) optimized for native iPhone & Android cameras • 100% local (Zero-PHI).`)}
+      </div>
+    </div>`;
+
+  // Sync fullscreen overlay if currently open
+  if (document.getElementById("qrFullscreenModal")?.classList.contains("open")) {
+    renderQrFullscreenBody();
+  }
+}
+
+function renderQrFullscreenBody() {
+  const body = document.getElementById("qrFullscreenBody");
+  if (!body || !activeQrSlides.length) return;
+  const slide = activeQrSlides[activeQrIndex] || activeQrSlides[0];
+  const total = activeQrSlides.length;
+  const isAr = lang === "ar";
+  body.innerHTML = `
+    <div style="font-size:17px;font-weight:900;color:#050a14;">${escapeHtml(slide.title)}</div>
+    <div style="font-size:13px;font-weight:700;color:#334155;">${escapeHtml(slide.subtitle)}</div>
+    <img class="qr-img-full" src="${slide.dataUrl}" alt="Fullscreen QR Code" />
+    ${total > 1 ? `
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button type="button" class="btn" onclick="ERFlow.stepQrSlide(-1)" ${activeQrIndex === 0 ? "disabled" : ""}>◀ ${isAr ? "السابق" : "Prev"}</button>
+        <span class="chip purple" style="font-size:14px;padding:4px 12px;">${activeQrIndex + 1} / ${total}</span>
+        <button type="button" class="btn btn-primary" onclick="ERFlow.stepQrSlide(1)" ${activeQrIndex === total - 1 ? "disabled" : ""}>${isAr ? "التالي" : "Next"} ▶</button>
+      </div>` : ""}
+    <div style="font-size:12px;color:#475569;font-weight:700;">
+      📷 ${isAr ? "وجّه كاميرا الجوال العادية (آيفون / أندرويد) نحو الكود مباشرة — اضغط الرابط الذي يظهر بالأعلى" : "Point any phone's native Camera app at this QR code and tap the link banner"}
+    </div>
+    <button type="button" class="btn btn-danger" onclick="ERFlow.closeQrFullscreen()">✕ ${t("btnClose")}</button>`;
+}
+
+function openQrFullscreen() {
+  if (!activeQrSlides.length) return;
+  renderQrFullscreenBody();
+  document.getElementById("qrFullscreenModal")?.classList.add("open");
+}
+
+function closeQrFullscreen() {
+  document.getElementById("qrFullscreenModal")?.classList.remove("open");
+}
+
+function stepQrSlide(delta) {
+  if (!activeQrSlides.length) return;
+  activeQrIndex = Math.max(0, Math.min(activeQrSlides.length - 1, activeQrIndex + delta));
+  renderActiveQrBox();
+}
+
+function downloadCurrentQrPng() {
+  const slide = activeQrSlides[activeQrIndex];
+  if (!slide?.dataUrl) return;
+  const a = document.createElement("a");
+  a.href = slide.dataUrl;
+  a.download = `er-flow-qr-${activeQrIndex + 1}.png`;
+  a.click();
+}
+
+async function showShiftQrCode() {
   stopQrCameraScan();
   const list = activeReportPatients || patients;
-  const cont = document.getElementById("shiftQrContainer");
-  if (!cont) return;
   if (!list.length) {
     showToast(lang === "ar" ? "لا توجد حالات لتوليد كود QR" : "No patients to generate QR");
     return;
   }
-  const { url } = buildShiftTransferUrl(list);
-  const ta = document.getElementById("transferCodeInput");
-  if (ta) ta.value = url;
-
-  const isDe = lang === "de";
   const isAr = lang === "ar";
+  const isDe = lang === "de";
   try {
-    const { svg, version } = generateQrSvg(url, { maxPx: 240 });
-    cont.style.display = "block";
-    cont.innerHTML = `
-      <div class="qr-box">
-        <div class="qr-svg-frame">${svg}</div>
-        <div style="font-size:12.5px;font-weight:800;">
-          📱 ${isDe
-            ? `QR-Code bereit (${list.length} Fälle • V${version}) — direkt mit jeder Smartphone-Kamera scannen!`
-            : (isAr
-              ? `كود QR جاهز (${list.length} حالات • V${version}) — وجّه كاميرا هاتف زميلك مباشرة لفتح واستيراد المناوبة!`
-              : `QR Ready (${list.length} cases • V${version}) — point incoming MD's phone camera directly to open & import!`)}
-        </div>
-        <div style="font-size:11px;color:var(--text-muted);">
-          🔒 ${isDe
-            ? "100% lokal im Browser generiert (Offline, Zero-PHI — kein externer Server)."
-            : (isAr
-              ? "يُنشأ الكود 100% محلياً على جهازك بدون إرسال أي بيانات لخادم خارجي (Zero-PHI)."
-              : "Generated 100% locally offline in browser — never touches an external QR server (Zero-PHI).")}
-        </div>
-        <button type="button" class="btn btn-sm" onclick="document.getElementById('shiftQrContainer').style.display='none'">✕ ${t("btnHide")}</button>
-      </div>`;
+    const batches = await buildCameraFriendlyQrBatches(list, getCanonicalAppOrigin(), 460);
+    activeQrSlides = batches.map((b, idx) => {
+      const bedsStr = b.beds.join(" • ");
+      const title = batches.length > 1
+        ? (isDe ? `📱 Übergabe-QR (${idx + 1} von ${batches.length})` : (isAr ? `📱 كود تسليم المناوبة (${idx + 1} من ${batches.length})` : `📱 Shift Handoff QR (${idx + 1} of ${batches.length})`))
+        : (isDe ? `📱 Komplette Schichtübergabe (${b.beds.length} Fälle)` : (isAr ? `📱 كود تسليم المناوبة (${b.beds.length} حالات)` : `📱 Shift Handoff QR (${b.beds.length} cases)`));
+      const subtitle = `${isAr ? "الأسرّة:" : "Beds:"} ${bedsStr}`;
+      return buildQrSlideData(b.url, title, subtitle);
+    });
+    activeQrIndex = 0;
+    renderActiveQrBox();
   } catch {
-    cont.style.display = "block";
-    cont.innerHTML = `
-      <div class="qr-box" style="border-color:var(--yellow);">
-        <div style="font-size:12.5px;font-weight:800;color:var(--yellow);">
-          ⚠️ ${isAr
-            ? "عدد الحالات كبير على كود QR واحد — استخدم زر «نسخ رابط نقل المناوبة» أعلاه للإرسال الفوري."
-            : "Shift payload is too dense for a single QR code — use 'Copy Shift Transfer Link' above instead."}
-        </div>
-      </div>`;
+    showToast(isAr ? "⚠️ تعذر توليد QR — استخدم «نسخ رابط نقل المناوبة»" : "⚠️ Could not build QR — use Copy Shift Link");
+  }
+}
+
+async function showSinglePatientQr() {
+  const p = patients.find((x) => x.id === selectedPatientId);
+  if (!p) return;
+  const isAr = lang === "ar";
+  const isDe = lang === "de";
+  const { url } = await buildShiftTransferUrlAsync([p], getCanonicalAppOrigin());
+  const title = isDe
+    ? `📱 Patienten-QR: ${p.bed} (${p.sex}/${p.age || "?"})`
+    : (isAr ? `📱 كود نقل حالة: ${p.bed} (${p.sex}/${p.age || "?"})` : `📱 Patient Handoff QR: ${p.bed} (${p.sex}/${p.age || "?"})`);
+  const subtitle = getGuideLabel(p) + (p.workingDx ? ` • ${p.workingDx}` : "");
+  activeQrSlides = [buildQrSlideData(url, title, subtitle)];
+  activeQrIndex = 0;
+  openQrFullscreen();
+}
+
+function showAppLinkQr() {
+  stopQrCameraScan();
+  const appUrl = "https://er-flow-triage.cloud.run/";
+  const isAr = lang === "ar";
+  const isDe = lang === "de";
+  const title = isDe
+    ? "🌐 ER-Flow Triage auf anderem Gerät öffnen"
+    : (isAr ? "🌐 فتح موقع ER-Flow Triage على جوال أو تابلت آخر" : "🌐 Open ER-Flow Triage on Any Phone / Tablet");
+  const subtitle = appUrl;
+  activeQrSlides = [buildQrSlideData(appUrl, title, subtitle)];
+  activeQrIndex = 0;
+  if (document.getElementById("reportModal")?.classList.contains("open")) {
+    renderActiveQrBox();
+  } else {
+    openQrFullscreen();
   }
 }
 
@@ -2537,7 +2675,7 @@ async function startQrCameraScan() {
       }
       try {
         const codes = await detector.detect(video);
-        const match = codes.find((c) => c.rawValue && c.rawValue.includes("ERFLOW3:"));
+        const match = codes.find((c) => c.rawValue && (c.rawValue.includes("ERFLOW4:") || c.rawValue.includes("ERFLOW3:")));
         if (match) {
           stopQrCameraScan();
           cont.style.display = "none";
@@ -2913,10 +3051,10 @@ async function init() {
   applyUiMode(uiMode, false);
   setLanguage(lang, false);
 
-  // Check if opened via an incoming Shift Transfer link (?handoff=ERFLOW3:...)
+  // Check if opened via an incoming Shift Transfer link (?handoff=ERFLOW4:... or ERFLOW3:...)
   const urlParams = new URLSearchParams(window.location.search);
   const handoffParam = urlParams.get("handoff");
-  if (handoffParam && handoffParam.startsWith("ERFLOW3:")) {
+  if (handoffParam && (handoffParam.startsWith("ERFLOW4:") || handoffParam.startsWith("ERFLOW3:"))) {
     window.history.replaceState({}, document.title, window.location.pathname);
     setTimeout(() => importShiftTransferFromBox(handoffParam), 400);
   }
@@ -3060,6 +3198,12 @@ window.ERFlow = {
   copyShiftTransferCode,
   importShiftTransferFromBox,
   showShiftQrCode,
+  showSinglePatientQr,
+  showAppLinkQr,
+  openQrFullscreen,
+  closeQrFullscreen,
+  stepQrSlide,
+  downloadCurrentQrPng,
   startQrCameraScan,
   stopQrCameraScan,
   toggleGoldenMilestone,

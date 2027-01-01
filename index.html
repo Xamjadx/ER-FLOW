@@ -2,21 +2,67 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ER-Flow Triage" />
-  <title>ER-Flow Triage | نبض الطوارئ</title>
+  <title>ER-Flow Triage | نظام متابعة وفرز الطوارئ — Emergency Room Clinical Command</title>
+  <meta name="description" content="ER-Flow Triage — نظام ذكي لمتابعة وفرز مرضى الطوارئ (Zero-PHI) يعمل أوفلاين ومع مزامنة سحابية: حساب NEWS2 وqSOFA وMAP وShock Index، قراءة أوراق التحاليل والملفات بـ Gemini AI، 13 حاسبة طوارئ، مؤقتات Golden Time، وتسليم المناوبات بـ QR وطباعة A4." />
+  <meta name="keywords" content="ER-Flow Triage, ER Flow, نظام طوارئ, فرز الطوارئ, NEWS2, qSOFA, Emergency Medicine, Triage App, Shift Handover, I-PASS, SBAR, IV Drips Calculator, Golden Time KPI, CBAHI, طوارئ السعودية, حاسبات الطوارئ" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="author" content="ER-Flow Triage" />
+  <link rel="canonical" href="https://er-flow-triage.cloud.run/" />
+
+  <!-- Open Graph / WhatsApp / LinkedIn Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="ER-Flow Triage" />
+  <meta property="og:title" content="ER-Flow Triage | نظام متابعة وفرز الطوارئ الذكي" />
+  <meta property="og:description" content="نظام عملي وسريع لأطباء الطوارئ: فرز المرضى، 13 حاسبة سريرية (HEART, Wells, NIHSS, IV Drips)، قراءة التحاليل بالصورة، مؤقتات Golden Time، وتسليم المناوبات بـ QR وA4." />
+  <meta property="og:url" content="https://er-flow-triage.cloud.run/" />
+  <meta property="og:image" content="https://er-flow-triage.cloud.run/assets/logo-full.png" />
+  <meta property="og:locale" content="ar_SA" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta property="og:locale:alternate" content="de_DE" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ER-Flow Triage | Emergency Room Clinical Triage & Handover" />
+  <meta name="twitter:description" content="Zero-PHI offline-first ER triage & clinical command board: NEWS2, 13 ER calculators, Lab OCR & Delta trends, Golden Time KPIs, and QR shift handover." />
+  <meta name="twitter:image" content="https://er-flow-triage.cloud.run/assets/logo-full.png" />
+
+  <!-- Structured Data (JSON-LD for Google Search) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "ER-Flow Triage",
+    "alternateName": ["ER-Flow", "نبض الطوارئ", "ER Flow Triage"],
+    "url": "https://er-flow-triage.cloud.run/",
+    "image": "https://er-flow-triage.cloud.run/assets/logo-full.png",
+    "applicationCategory": "MedicalApplication",
+    "operatingSystem": "Web, iOS, Android, iPadOS, Windows, macOS",
+    "inLanguage": ["ar", "en", "de"],
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "description": "Offline-first Zero-PHI Emergency Room triage, vitals tracking (NEWS2/qSOFA/MAP/SI), 13 clinical calculators including IV drips, lab sheet OCR & delta trend tracker, Golden Time KPIs, and QR/A4 shift handover."
+  }
+  </script>
+
   <link rel="icon" type="image/png" href="assets/logo-mark.png" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=4.0" />
+  <link rel="stylesheet" href="css/styles.css?v=4.1" />
 </head>
 <body class="mode-simple">
+  <noscript>
+    <div style="padding:16px;background:#eff6ff;color:#0f172a;font-family:sans-serif;text-align:center;">
+      <h1>ER-Flow Triage — نظام متابعة وفرز مرضى الطوارئ</h1>
+      <p>تطبيق ويب سريري لأطباء الطوارئ (Zero-PHI) يعمل أوفلاين ومع مزامنة Firebase لحساب NEWS2 وqSOFA، 13 حاسبة طوارئ، تتبع التحاليل، مؤقتات Golden Time، وتسليم المناوبات. يرجى تفعيل JavaScript لتشغيل التطبيق.</p>
+    </div>
+  </noscript>
 
   <!-- Top Bar -->
   <header class="topbar">
@@ -434,6 +480,7 @@
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-primary" onclick="ERFlow.copyText(document.getElementById('sbarOutput').value, ERFlow.t('toastCopiedHandover'))" data-i18n="btnCopyHandover">📋 نسخ نص التسليم</button>
             <button class="btn" onclick="ERFlow.printCurrentHandover()" data-i18n="btnPrintHandover">🖨️ طباعة / PDF</button>
+            <button class="btn btn-purple" onclick="ERFlow.showSinglePatientQr()">📱 QR المريض</button>
             <button class="btn btn-success" onclick="ERFlow.openDischargeModal()" data-i18n="btnDischargeSheet">📄 تعليمات الخروج (A4)</button>
           </div>
         </div>
@@ -606,13 +653,14 @@
           <div style="font-size:13px;font-weight:800;margin-bottom:6px;" data-i18n="secShiftTransfer">📲 نقل المناوبة لطبيب آخر (رابط / كود فوري بدون بيانات شخصية)</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
             <button class="btn btn-sm btn-purple" onclick="ERFlow.showShiftQrCode()" data-i18n="btnShowQr">📱 عرض QR Code</button>
+            <button class="btn btn-sm" onclick="ERFlow.showAppLinkQr()">🌐 QR فتح الموقع</button>
             <button class="btn btn-sm" onclick="ERFlow.startQrCameraScan()" data-i18n="btnScanQr">📷 مسح QR</button>
             <button class="btn btn-sm btn-primary" onclick="ERFlow.copyShiftTransferLink()" data-i18n="btnCopyTransferLink">🔗 نسخ رابط نقل المناوبة</button>
             <button class="btn btn-sm" onclick="ERFlow.copyShiftTransferCode()" data-i18n="btnCopyTransferCode">📋 نسخ كود النقل</button>
             <button class="btn btn-sm btn-success" onclick="ERFlow.importShiftTransferFromBox()" data-i18n="btnImportTransfer">⬇️ استيراد مناوبة من كود/رابط</button>
           </div>
           <div id="shiftQrContainer" style="display:none;"></div>
-          <textarea id="transferCodeInput" class="transfer-code-ta" placeholder="ERFLOW3:... (الصق هنا كود أو رابط مناوبة مستلمة من زميلك ثم اضغط استيراد)"></textarea>
+          <textarea id="transferCodeInput" class="transfer-code-ta" placeholder="ERFLOW4:... أو ERFLOW3:... (الصق هنا كود أو رابط مناوبة مستلمة من زميلك ثم اضغط استيراد)"></textarea>
         </div>
       </div>
       <div class="modal-footer">
@@ -995,6 +1043,11 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js?v=4.0"></script>
+  <!-- ===================== FULLSCREEN HIGH-CONTRAST QR SCAN OVERLAY ===================== -->
+  <div id="qrFullscreenModal" class="qr-fullscreen-backdrop" onclick="if(event.target===this) ERFlow.closeQrFullscreen()">
+    <div id="qrFullscreenBody" style="display:flex;flex-direction:column;align-items:center;gap:12px;max-width:460px;width:100%;"></div>
+  </div>
+
+  <script type="module" src="js/app.js?v=4.1"></script>
 </body>
 </html>

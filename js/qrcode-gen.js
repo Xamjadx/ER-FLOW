@@ -351,7 +351,7 @@ function encodeQrMatrix(text) {
   return { version, size, modules };
 }
 
-export function generateQrSvg(text, { border = 4, darkColor = "#050a14", lightColor = "#ffffff", maxPx = 280 } = {}) {
+export function generateQrSvg(text, { border = 4, darkColor = "#000000", lightColor = "#ffffff", maxPx = 320 } = {}) {
   const { version, size, modules } = encodeQrMatrix(text);
   const full = size + border * 2;
   const parts = [];
@@ -362,6 +362,31 @@ export function generateQrSvg(text, { border = 4, darkColor = "#050a14", lightCo
       }
     }
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" width="${maxPx}" height="${maxPx}" shape-rendering="crispEdges" role="img" aria-label="Shift Handoff QR Code"><rect width="100%" height="100%" fill="${lightColor}"/><path d="${parts.join("")}" fill="${darkColor}"/></svg>`;
-  return { svg, version, size };
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" width="${maxPx}" height="${maxPx}" shape-rendering="crispEdges" role="img" aria-label="QR Code"><rect width="100%" height="100%" fill="${lightColor}"/><path d="${parts.join("")}" fill="${darkColor}"/></svg>`;
+  return { svg, version, size, modules };
+}
+
+// Render crisp high-DPI PNG data URL on an HTML canvas (guarantees native camera readability + image download)
+export function generateQrCanvasDataUrl(text, { border = 4, scale = 8 } = {}) {
+  const { version, size, modules } = encodeQrMatrix(text);
+  const full = size + border * 2;
+  if (typeof document === "undefined") return { dataUrl: "", version, size };
+  const canvas = document.createElement("canvas");
+  // Aim for crisp ~600px PNG regardless of QR version
+  const pxScale = Math.max(4, Math.min(12, Math.floor(600 / full)));
+  const effScale = scale ? Math.max(pxScale, scale) : pxScale;
+  canvas.width = full * effScale;
+  canvas.height = full * effScale;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000000";
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (modules[y][x]) {
+        ctx.fillRect((x + border) * effScale, (y + border) * effScale, effScale, effScale);
+      }
+    }
+  }
+  return { dataUrl: canvas.toDataURL("image/png"), version, size };
 }

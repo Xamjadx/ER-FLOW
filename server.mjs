@@ -15,11 +15,12 @@ const MIME_TYPES = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
-  ".txt": "text/plain; charset=utf-8"
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8"
 };
 
 // Explicit allowlist of public client files/directories served by Cloud Run
-const ALLOWED_ROOT_FILES = new Set(["index.html", "firebase-applet-config.json", "manifest.json", "sw.js"]);
+const ALLOWED_ROOT_FILES = new Set(["index.html", "firebase-applet-config.json", "manifest.json", "sw.js", "robots.txt", "sitemap.xml"]);
 const ALLOWED_PREFIXES = ["css/", "js/", "assets/"];
 
 function isAllowed(relPath) {
