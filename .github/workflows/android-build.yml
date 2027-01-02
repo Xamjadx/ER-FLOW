@@ -1,0 +1,152 @@
+name: Build Android APK & Play Store AAB
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "privacy.html"
+      - "manifest.json"
+      - "firebase-applet-config.json"
+      - "css/**"
+      - "js/**"
+      - "assets/**"
+      - "mobile/**"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build ER-Flow Triage (Android)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "mobile/package-lock.json"
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Install mobile dependencies & sync Capacitor Android
+        working-directory: mobile
+        run: |
+          npm ci --no-audit --no-fund
+          npm run sync:android
+
+      - name: Inject Firebase google-services.json (if secret configured)
+        env:
+          GOOGLE_SERVICES_SECRET: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_SECRET" ]; then
+            TRIMMED="$(printf '%s' "$GOOGLE_SERVICES_SECRET" | sed -e 's/^[[:space:]]*//')"
+            if [[ "$TRIMMED" == \{* ]]; then
+              printf '%s' "$GOOGLE_SERVICES_SECRET" > mobile/android/app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_SECRET" | base64 -d > mobile/android/app/google-services.json
+            fi
+            echo "Injected mobile/android/app/google-services.json"
+          else
+            echo "ANDROID_GOOGLE_SERVICES_JSON secret not set; building without google-services.json"
+          fi
+
+      - name: Build Debug APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename Debug APK for download
+        run: |
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk mobile/ER-Flow-Triage-debug.apk
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ER-Flow-Triage-debug-apk
+          path: mobile/ER-Flow-Triage-debug.apk
+          retention-days: 30
+
+      - name: Check release signing secrets
+        id: signing
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Signed Release AAB (Google Play)
+        if: steps.signing.outputs.enabled == 'true'
+        working-directory: mobile/android
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KS_B64" | base64 -d > erflow-upload.jks
+          cat <<EOF > keystore.properties
+          storeFile=../erflow-upload.jks
+          storePassword=${KS_PASS}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASS}
+          EOF
+          ./gradlew bundleRelease --no-daemon
+          cp app/build/outputs/bundle/release/app-release.aab ../ER-Flow-Triage-play-store.aab
+
+      - name: Upload Signed Release AAB artifact
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ER-Flow-Triage-play-store-aab
+          path: mobile/ER-Flow-Triage-play-store.aab
+          retention-days: 30
+
+      - name: Clean up signing files
+        if: always()
+        run: |
+          rm -f mobile/android/erflow-upload.jks mobile/android/keystore.properties mobile/android/app/google-services.json
+
+      - name: Write build summary
+        env:
+          SIGNED_ENABLED: ${{ steps.signing.outputs.enabled }}
+          HAS_GS: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON != '' }}
+        run: |
+          {
+            echo "## ER-Flow Triage — Android Build Summary"
+            echo ""
+            echo "- ✅ **Debug APK:** \`ER-Flow-Triage-debug-apk\` (جاهز للتجربة على أجهزة أندرويد)"
+            if [ "$SIGNED_ENABLED" = "true" ]; then
+              echo "- ✅ **Signed Google Play AAB:** \`ER-Flow-Triage-play-store-aab\` (جاهز للرفع المباشر على Google Play Console)"
+            else
+              echo "- ℹ️ **Signed Release AAB:** لم يُبنَ بعد — أضف الأسرار الأربعة (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) في Settings → Secrets → Actions لتوليد ملف \`.aab\` الموقّع تلقائيًا."
+            fi
+            if [ "$HAS_GS" = "true" ]; then
+              echo "- ✅ **Firebase Config:** تم دمج \`google-services.json\`."
+            else
+              echo "- ℹ️ **Firebase Config:** أضف السر \`ANDROID_GOOGLE_SERVICES_JSON\` لتفعيل تسجيل الدخول الأصلي بـ Google داخل التطبيق."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

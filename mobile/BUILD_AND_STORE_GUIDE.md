@@ -131,3 +131,23 @@ npm run open:android
    اختر فئة **Medical** أو **Healthcare & Fitness** (أداة مساعدة لتنظيم سير عمل الأطباء — Clinical Workflow Aid وليست جهازًا طبيًا تشخيصيًا)، واستخدم رابط `https://er-flow-triage.cloud.run/privacy.html`.
 4. **اختبار Google Play المغلق (للحسابات الفردية الجديدة):**
    يتطلب Google Play اختبارًا مغلقًا بمشاركة **12 مختبرًا لمدة 14 يومًا متواصلة** قبل تفعيل النشر العام (Production).
+
+---
+
+## 6. البناء التلقائي عبر GitHub Actions (`.apk` و `.aab` بدون Android Studio)
+
+تم إعداد ملف [`.github/workflows/android-build.yml`](../.github/workflows/android-build.yml) ليبني نسخة أندرويد تلقائيًا مع كل تحديث على فرع `main` (أو يدويًا من تبويب **Actions → Build Android APK & Play Store AAB → Run workflow**).
+
+### ماذا يولّد تلقائيًا؟
+- **دائمًا (بدون أي إعدادات إضافية):** يولّد ملف `ER-Flow-Triage-debug.apk` يمكنك تحميله من قسم **Artifacts** في صفحة التشغيل لتجربته على جوال أندرويد.
+- **عند إضافة الأسرار (Secrets) في GitHub:** يولّد أيضًا ملف المتجر الرسمي الموقّع **`ER-Flow-Triage-play-store.aab`** جاهزًا للرفع المباشر على Google Play Console!
+
+### الأسرار الاختيارية في GitHub (`Settings → Secrets and variables → Actions → New repository secret`)
+| اسم السر (Secret) | القيمة المطلوبة |
+|---|---|
+| `ANDROID_GOOGLE_SERVICES_JSON` | محتوى ملف `google-services.json` (نص JSON مباشرة أو Base64) |
+| `ANDROID_KEYSTORE_BASE64` | ملف مفتاح التوقيع `erflow-upload.jks` محوّل إلى Base64 عبر `base64 -w 0 erflow-upload.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | كلمة مرور الـ Keystore |
+| `ANDROID_KEY_ALIAS` | اسم الـ Alias (مثل `erflow`) |
+| `ANDROID_KEY_PASSWORD` | كلمة مرور المفتاح (Key Password) |
+
