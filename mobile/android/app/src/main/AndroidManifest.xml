@@ -22,14 +22,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Deep Links / Shift Handover QR URLs -->
+            <!-- Deep Links / Shift Handover QR URLs (exclude /mobile-auth.html so browser handles OAuth) -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="er-flow-triage.cloud.run" />
+                    android:host="er-flow-triage.cloud.run"
+                    android:path="/" />
+                <data
+                    android:scheme="https"
+                    android:host="er-flow-triage.cloud.run"
+                    android:path="/index.html" />
             </intent-filter>
 
             <!-- Custom URL Scheme for Mobile Google Sign-In OAuth Callback -->
@@ -67,4 +72,13 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Android 11+ package visibility to resolve external browser for Google OAuth -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
 </manifest>

@@ -135,6 +135,10 @@
       ✅ العودة إلى تطبيق ER-Flow الآن
     </a>
 
+    <a id="btnReturnFallback" class="btn btn-ghost" href="#" style="display:none;">
+      📲 رابط العودة المباشر للتطبيق
+    </a>
+
     <div id="statusBox" class="status" role="status" aria-live="polite"></div>
 
     <div class="note">
@@ -158,6 +162,7 @@
     const btnPopup = document.getElementById("btnGooglePopup");
     const btnRedirect = document.getElementById("btnGoogleRedirect");
     const btnReturn = document.getElementById("btnReturnApp");
+    const btnReturnFallback = document.getElementById("btnReturnFallback");
 
     const STATE_KEY = "erflow_mobile_auth_state";
     const HINT_KEY = "erflow_mobile_auth_hint";
@@ -181,12 +186,19 @@
       statusBox.className = "status" + (cls ? " " + cls : "");
     }
 
-    function buildDeepLink(idToken, accessToken) {
-      const hash = new URLSearchParams();
-      if (authState) hash.set("state", authState);
-      if (idToken) hash.set("idToken", idToken);
-      if (accessToken) hash.set("accessToken", accessToken);
-      return `com.erflow.triage://auth-callback#${hash.toString()}`;
+    function buildDeepLinks(idToken, accessToken) {
+      const qs = new URLSearchParams();
+      if (authState) qs.set("state", authState);
+      if (idToken) qs.set("idToken", idToken);
+      if (accessToken) qs.set("accessToken", accessToken);
+      const encoded = qs.toString();
+      const schemeUrl = `com.erflow.triage://auth-callback?${encoded}`;
+      const intentUrl = `intent://auth-callback?${encoded}#Intent;scheme=com.erflow.triage;package=com.erflow.triage;end`;
+      const isAndroid = /android/i.test(navigator.userAgent || "");
+      return {
+        primary: isAndroid ? intentUrl : schemeUrl,
+        fallback: schemeUrl
+      };
     }
 
     function finishHandoff(result, authInstance) {
@@ -200,7 +212,7 @@
         return;
       }
 
-      const deepLink = buildDeepLink(idToken, accessToken);
+      const links = buildDeepLinks(idToken, accessToken);
       sessionStorage.removeItem(STATE_KEY);
       sessionStorage.removeItem(HINT_KEY);
 
@@ -208,14 +220,16 @@
       signOut(authInstance).catch(() => {});
 
       const email = result?.user?.email || "";
-      setStatus(`✅ تم التحقق من ${email || "الحساب"} — جاري العودة إلى التطبيق...`, "ok");
+      setStatus(`✅ تم التحقق من ${email || "الحساب"} — اضغط الزر الأخضر إذا لم يرجع التطبيق تلقائياً خلال ثانية.`, "ok");
       btnPopup.style.display = "none";
       btnRedirect.style.display = "none";
-      btnReturn.href = deepLink;
+      btnReturn.href = links.primary;
       btnReturn.style.display = "inline-flex";
+      btnReturnFallback.href = links.fallback;
+      btnReturnFallback.style.display = "inline-flex";
 
       // Trigger automatic deep link back to the mobile app
-      window.location.href = deepLink;
+      window.location.href = links.primary;
     }
 
     function makeProvider() {

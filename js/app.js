@@ -2421,7 +2421,17 @@ async function handleGateSignIn(overrideHint = null) {
   );
   if (btn) btn.disabled = true;
   try {
-    await signInWithGoogle(hint);
+    const res = await signInWithGoogle(hint);
+    if (res && res.pendingExternalAuth) {
+      setGateStatus(
+        lang === "de"
+          ? "🌐 Bitte wählen Sie Ihr Google-Konto im Browser aus — die App öffnet danach automatisch."
+          : (lang === "ar"
+              ? "🌐 أكمل اختيار حساب Google في المتصفح المفتوح، ثم اضغط العودة للتطبيق لإكمال الدخول."
+              : "🌐 Complete Google Sign-In in the opened browser, then return to the app."),
+        "var(--primary)"
+      );
+    }
   } catch (err) {
     const code = err?.code || "";
     setGateStatus("❌ " + (err?.message || String(err)), "var(--red)");
@@ -2433,6 +2443,17 @@ async function handleGateSignIn(overrideHint = null) {
     if (btn) btn.disabled = false;
   }
 }
+
+window.addEventListener("erflow-mobile-auth-completing", () => {
+  setGateStatus(
+    lang === "ar" ? "⏳ تم استلام حساب Google — جاري تأكيد الصلاحية وفتح لوحة المرضى..." : "⏳ Google account verified — loading your workspace...",
+    "var(--primary)"
+  );
+});
+window.addEventListener("erflow-mobile-auth-error", (ev) => {
+  const msg = ev?.detail?.message || "Sign-in failed";
+  setGateStatus("❌ " + msg, "var(--red)");
+});
 
 function retryGateSignIn() {
   const inp = document.getElementById("gateEmailHint");

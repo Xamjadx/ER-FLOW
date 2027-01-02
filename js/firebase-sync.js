@@ -341,6 +341,15 @@ export async function initFirebase() {
       db = getFirestore(app, cfg.firestoreDatabaseId);
     }
     firebaseReady = true;
+    if (isCapacitorNative()) {
+      ensureAppUrlListener();
+      // Handle cold-start deep link if Android restarted the activity while Chrome was open
+      window.Capacitor?.Plugins?.App?.getLaunchUrl?.()
+        .then((res) => {
+          if (res?.url) handleIncomingMobileAuthUrl(res.url);
+        })
+        .catch(() => {});
+    }
     return { ready: true, projectId: cfg.projectId, databaseId: cfg.firestoreDatabaseId };
   } catch (err) {
     console.warn("Firebase offline/local-only mode:", err);
@@ -372,8 +381,10 @@ export function getStandaloneBrowserUrl() {
 }
 
 const MOBILE_AUTH_BRIDGE_URL = "https://er-flow-triage.cloud.run/mobile-auth.html";
-let pendingBrowserAuth = null;
+const MOBILE_OAUTH_STATE_STORAGE_KEY = "erflow_mobile_oauth_state_v1";
+const MOBILE_OAUTH_TTL_MS = 10 * 60 * 1000;
 let appUrlListenerRegistered = false;
+let lastHandledCallbackUrl = "";
 
 function generateAuthNonce() {
   const bytes = new Uint8Array(18);
@@ -385,12 +396,41 @@ function generateAuthNonce() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function parseMobileAuthCallbackUrl(rawUrl) {
+function savePendingOAuthState(state) {
+  try {
+    localStorage.setItem(MOBILE_OAUTH_STATE_STORAGE_KEY, JSON.stringify({ state, ts: Date.now() }));
+  } catch {}
+}
+
+function verifyAndConsumeOAuthState(state) {
+  if (!state) return false;
+  try {
+    const raw = localStorage.getItem(MOBILE_OAUTH_STATE_STORAGE_KEY);
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    if (!saved || saved.state !== state) return false;
+    if (Date.now() - Number(saved.ts || 0) > MOBILE_OAUTH_TTL_MS) {
+      localStorage.removeItem(MOBILE_OAUTH_STATE_STORAGE_KEY);
+      return false;
+    }
+    localStorage.removeItem(MOBILE_OAUTH_STATE_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function parseMobileAuthCallbackUrl(rawUrl) {
   if (!rawUrl || !String(rawUrl).startsWith("com.erflow.triage://auth-callback")) return null;
   const str = String(rawUrl);
   const hashIdx = str.indexOf("#");
   const queryIdx = str.indexOf("?");
-  const payload = hashIdx >= 0 ? str.slice(hashIdx + 1) : (queryIdx >= 0 ? str.slice(queryIdx + 1) : "");
+  let payload = "";
+  if (queryIdx >= 0 && (hashIdx < 0 || queryIdx < hashIdx)) {
+    payload = hashIdx >= 0 ? str.slice(queryIdx + 1, hashIdx) : str.slice(queryIdx + 1);
+  } else if (hashIdx >= 0) {
+    payload = str.slice(hashIdx + 1);
+  }
   const p = new URLSearchParams(payload);
   return {
     state: p.get("state") || "",
@@ -400,6 +440,39 @@ function parseMobileAuthCallbackUrl(rawUrl) {
   };
 }
 
+async function handleIncomingMobileAuthUrl(rawUrl) {
+  if (!rawUrl || rawUrl === lastHandledCallbackUrl) return;
+  const parsed = parseMobileAuthCallbackUrl(rawUrl);
+  if (!parsed) return;
+
+  if (!verifyAndConsumeOAuthState(parsed.state)) {
+    return;
+  }
+  lastHandledCallbackUrl = rawUrl;
+  window.Capacitor?.Plugins?.Browser?.close?.().catch?.(() => {});
+
+  if (parsed.error) {
+    window.dispatchEvent(new CustomEvent("erflow-mobile-auth-error", { detail: { message: parsed.error } }));
+    return;
+  }
+  if (!parsed.idToken && !parsed.accessToken) {
+    window.dispatchEvent(new CustomEvent("erflow-mobile-auth-error", { detail: { message: "Sign-in callback missing Google credentials." } }));
+    return;
+  }
+  if (!auth) {
+    window.dispatchEvent(new CustomEvent("erflow-mobile-auth-error", { detail: { message: "Firebase is not initialized yet." } }));
+    return;
+  }
+
+  window.dispatchEvent(new CustomEvent("erflow-mobile-auth-completing"));
+  try {
+    const credential = GoogleAuthProvider.credential(parsed.idToken || null, parsed.accessToken || null);
+    await signInWithCredential(auth, credential);
+  } catch (err) {
+    window.dispatchEvent(new CustomEvent("erflow-mobile-auth-error", { detail: { message: err?.message || String(err) } }));
+  }
+}
+
 function ensureAppUrlListener() {
   if (appUrlListenerRegistered || !isCapacitorNative()) return;
   const appPlugin = window.Capacitor?.Plugins?.App;
@@ -407,91 +480,41 @@ function ensureAppUrlListener() {
   appUrlListenerRegistered = true;
 
   appPlugin.addListener("appUrlOpen", ({ url }) => {
-    const parsed = parseMobileAuthCallbackUrl(url);
-    if (!parsed || !pendingBrowserAuth) return;
-
-    const current = pendingBrowserAuth;
-    if (parsed.state !== current.state) {
-      return; // Ignore mismatched CSRF state
-    }
-
-    pendingBrowserAuth = null;
-    clearTimeout(current.timeoutId);
-    if (current.finishTimerId) clearTimeout(current.finishTimerId);
-    window.Capacitor?.Plugins?.Browser?.close?.().catch?.(() => {});
-
-    if (parsed.error) {
-      current.reject(new Error(parsed.error));
-      return;
-    }
-    if (!parsed.idToken && !parsed.accessToken) {
-      current.reject(new Error("Sign-in callback missing Google credentials."));
-      return;
-    }
-    current.resolve({
-      credential: {
-        idToken: parsed.idToken || null,
-        accessToken: parsed.accessToken || null
-      }
-    });
+    if (url) handleIncomingMobileAuthUrl(url);
   });
-
-  // Also listen for Browser dismissal so button doesn't stay stuck if user backs out
-  const browserPlugin = window.Capacitor?.Plugins?.Browser;
-  if (browserPlugin?.addListener) {
-    browserPlugin.addListener("browserFinished", () => {
-      if (!pendingBrowserAuth) return;
-      const current = pendingBrowserAuth;
-      current.finishTimerId = setTimeout(() => {
-        if (pendingBrowserAuth === current) {
-          pendingBrowserAuth = null;
-          clearTimeout(current.timeoutId);
-          current.reject(new Error("تم إغلاق نافذة تسجيل الدخول قبل الإكمال."));
-        }
-      }, 1500);
-    });
-  }
 }
 
-async function signInViaSystemBrowser(loginHintEmail = "") {
+async function openMobileAuthInExternalBrowser(loginHintEmail = "") {
   ensureAppUrlListener();
-  const browserPlugin = window.Capacitor?.Plugins?.Browser;
   const state = generateAuthNonce();
+  savePendingOAuthState(state);
+
   const url = new URL(MOBILE_AUTH_BRIDGE_URL);
   url.searchParams.set("state", state);
   const hint = String(loginHintEmail || "").trim();
   if (hint) url.searchParams.set("hint", hint);
+  const targetUrl = url.toString();
 
-  if (pendingBrowserAuth) {
-    clearTimeout(pendingBrowserAuth.timeoutId);
-    pendingBrowserAuth.reject(new Error("Cancelled previous sign-in request."));
-    pendingBrowserAuth = null;
+  const cap = window.Capacitor;
+  const extBrowser = cap?.Plugins?.ExternalBrowser;
+  const capBrowser = cap?.Plugins?.Browser;
+
+  // Prefer real external browser (Chrome) via ExternalBrowserPlugin on Android to avoid Custom Tabs premature dismissal
+  if (extBrowser?.openExternalUrl) {
+    await extBrowser.openExternalUrl({ url: targetUrl });
+    return;
   }
-
-  return new Promise(async (resolve, reject) => {
-    const timeoutId = setTimeout(() => {
-      if (pendingBrowserAuth?.state === state) {
-        pendingBrowserAuth = null;
-        reject(new Error("انتهت مهلة تسجيل الدخول. يرجى المحاولة مرة أخرى."));
-      }
-    }, 180000);
-
-    pendingBrowserAuth = { state, resolve, reject, timeoutId, finishTimerId: null };
-
+  if (typeof cap?.nativePromise === "function" && cap?.getPlatform?.() === "android") {
     try {
-      if (browserPlugin?.open) {
-        await browserPlugin.open({ url: url.toString(), presentationStyle: "popover" });
-      } else {
-        window.open(url.toString(), "_system");
-      }
-    } catch (err) {
-      if (pendingBrowserAuth?.state === state) {
-        pendingBrowserAuth = null;
-        clearTimeout(timeoutId);
-      }
-      reject(err);
-    }
-  });
+      await cap.nativePromise("ExternalBrowser", "openExternalUrl", { url: targetUrl });
+      return;
+    } catch {}
+  }
+  if (capBrowser?.open) {
+    await capBrowser.open({ url: targetUrl });
+    return;
+  }
+  window.open(targetUrl, "_system");
 }
 
 export async function signInWithGoogle(loginHintEmail = "") {
@@ -499,8 +522,7 @@ export async function signInWithGoogle(loginHintEmail = "") {
 
   // Native iOS/Android Capacitor shell:
   // 1) Try native 1-tap Credential Manager / GIDSignIn when SHA-1/iOS OAuth is active
-  // 2) Automatically fall back to secure System Browser OAuth bridge (mobile-auth.html -> com.erflow.triage://auth-callback)
-  //    which works reliably on ALL Android/iOS devices without package certificate hash errors!
+  // 2) Automatically launch real external Chrome/Safari via mobile-auth.html -> com.erflow.triage://auth-callback
   if (isCapacitorNative()) {
     ensureAppUrlListener();
     const cap = window.Capacitor;
@@ -534,13 +556,13 @@ export async function signInWithGoogle(loginHintEmail = "") {
       }
     } catch (err) {
       if (isCancel(err)) throw err;
-      // Non-cancel errors (e.g. DEVELOPER_ERROR / missing SHA-1 / NoCredentialException) seamlessly fall through to Browser OAuth
-      console.warn("Native 1-tap Google Sign-In unavailable, falling back to system browser OAuth:", err);
+      console.warn("Native 1-tap Google Sign-In unavailable, launching external browser OAuth:", err);
     }
 
-    // 2) Universal System Browser OAuth Bridge (Chrome Custom Tabs / SFSafariViewController -> deep link)
+    // 2) Open real external browser (Chrome/Safari) — appUrlOpen completes signInWithCredential automatically on return
     if (!result) {
-      result = await signInViaSystemBrowser(loginHintEmail);
+      await openMobileAuthInExternalBrowser(loginHintEmail);
+      return { pendingExternalAuth: true };
     }
 
     const idToken = result?.credential?.idToken;
