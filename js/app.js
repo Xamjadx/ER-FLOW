@@ -380,17 +380,33 @@ function setViewType(vt) {
 
 function applyTheme(th, persist = true) {
   theme = th === "dark" ? "dark" : "light";
-  document.body.classList.toggle("dark", theme === "dark");
-  const icon = theme === "dark" ? "☀️" : "🌙";
+  const isDark = theme === "dark";
+  document.body.classList.toggle("dark", isDark);
+  const icon = isDark ? "☀️" : "🌙";
   const btn = document.getElementById("darkBtn");
   if (btn) btn.textContent = icon;
   const gateBtn = document.getElementById("gateDarkBtn");
   if (gateBtn) gateBtn.textContent = icon;
-  if (window.Capacitor?.isNativePlatform?.()) {
-    const sb = window.Capacitor?.Plugins?.StatusBar;
-    if (sb) {
-      sb.setStyle?.({ style: "DARK" }).catch(() => {});
-      sb.setBackgroundColor?.({ color: theme === "dark" ? "#0b1120" : "#0f172a" }).catch(() => {});
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", isDark ? "#111827" : "#ffffff");
+
+  const cap = window.Capacitor;
+  if (cap?.isNativePlatform?.()) {
+    const platform = cap?.getPlatform?.() || "";
+    if (platform === "android") {
+      const sysBars = cap?.Plugins?.SystemBars;
+      if (sysBars?.setTheme) {
+        sysBars.setTheme({ isDark }).catch(() => {});
+      } else if (typeof cap?.nativePromise === "function") {
+        cap.nativePromise("SystemBars", "setTheme", { isDark }).catch(() => {});
+      }
+    } else {
+      const sb = cap?.Plugins?.StatusBar;
+      if (sb) {
+        // Capacitor StatusBar: DARK = white text on dark bg; LIGHT = black text on light bg
+        sb.setStyle?.({ style: isDark ? "DARK" : "LIGHT" }).catch(() => {});
+      }
     }
   }
   if (persist) savePrefs(true);

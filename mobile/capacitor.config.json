@@ -14,13 +14,14 @@
     ]
   },
   "android": {
-    "backgroundColor": "#0f172a",
+    "backgroundColor": "#ffffff",
     "allowMixedContent": false,
     "captureInput": false,
+    "adjustMarginsForEdgeToEdge": "disable",
     "webContentsDebuggingEnabled": false
   },
   "ios": {
-    "backgroundColor": "#0f172a",
+    "backgroundColor": "#ffffff",
     "contentInset": "automatic",
     "preferredContentMode": "mobile",
     "scrollEnabled": true
@@ -33,13 +34,13 @@
       "androidSplashResourceName": "splash",
       "androidScaleType": "CENTER_CROP",
       "showSpinner": false,
-      "splashFullScreen": true,
+      "splashFullScreen": false,
       "splashImmersive": false
     },
     "StatusBar": {
       "overlaysWebView": false,
-      "style": "DARK",
-      "backgroundColor": "#0f172a"
+      "style": "LIGHT",
+      "backgroundColor": "#ffffff"
     },
     "FirebaseAuthentication": {
       "skipNativeAuth": true,

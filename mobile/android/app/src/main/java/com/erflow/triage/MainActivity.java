@@ -3,12 +3,15 @@ package com.erflow.triage;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.WebView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -23,63 +26,160 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 public class MainActivity extends BridgeActivity {
 
-    private static final int STATUS_BAR_BG = Color.parseColor("#0F172A");
+    private static final int LIGHT_BAR_BG = Color.parseColor("#FFFFFF");
+    private static final int DARK_BAR_BG = Color.parseColor("#111827");
+    private static volatile boolean currentDarkTheme = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ExternalBrowserPlugin.class);
+        registerPlugin(SystemBarsPlugin.class);
         super.onCreate(savedInstanceState);
 
-        applySystemBarInsetsAndColors();
+        int nightMask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        currentDarkTheme = (nightMask == Configuration.UI_MODE_NIGHT_YES);
+
+        setupEdgeToEdgeWebViewMargins();
+        applySystemBarsTheme(currentDarkTheme);
         enableWebViewAutofill();
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        View rootContent = findViewById(android.R.id.content);
-        if (rootContent != null) {
-            ViewCompat.requestApplyInsets(rootContent);
+        applySystemBarsTheme(currentDarkTheme);
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            ViewCompat.requestApplyInsets(this.bridge.getWebView());
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applySystemBarsTheme(currentDarkTheme);
         }
     }
 
     /**
-     * Enforces safe padding below the status bar, camera notch/cutout, and above
-     * the navigation bar / on-screen IME keyboard — required on Android 15+ (SDK 35)
-     * where forced edge-to-edge ignores legacy StatusBar overlaysWebView=false.
+     * Reads Android's system status_bar_height dimension as an immediate frame-0 fallback
+     * so the WebView never overlaps the notch, clock, date, or battery on any Android ROM.
      */
-    private void applySystemBarInsetsAndColors() {
+    private int getFallbackStatusBarHeight() {
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (resId > 0) {
+            return getResources().getDimensionPixelSize(resId);
+        }
+        return Math.round(32 * getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * Applies exact WindowInsets margins directly onto CapacitorWebView for status bar,
+     * camera notch/display cutout, navigation bar, and on-screen IME keyboard across
+     * Android 7 through Android 16 (MIUI/HyperOS, One UI, Pixel).
+     */
+    private void setupEdgeToEdgeWebViewMargins() {
+        Window window = getWindow();
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+
+        if (this.bridge == null || this.bridge.getWebView() == null) {
+            return;
+        }
+        WebView webView = this.bridge.getWebView();
+        int fallbackTop = getFallbackStatusBarHeight();
+
+        // Pre-apply safe top margin immediately before first layout pass
+        ViewGroup.LayoutParams rawLp = webView.getLayoutParams();
+        if (rawLp instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams initMlp = (ViewGroup.MarginLayoutParams) rawLp;
+            if (initMlp.topMargin < fallbackTop) {
+                initMlp.topMargin = fallbackTop;
+                webView.setLayoutParams(initMlp);
+            }
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(webView, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+
+            int topMargin = Math.max(bars.top, fallbackTop);
+            int bottomMargin = Math.max(bars.bottom, ime.bottom);
+
+            ViewGroup.LayoutParams lp = view.getLayoutParams();
+            if (lp instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                if (
+                    mlp.topMargin != topMargin ||
+                    mlp.bottomMargin != bottomMargin ||
+                    mlp.leftMargin != bars.left ||
+                    mlp.rightMargin != bars.right
+                ) {
+                    mlp.topMargin = topMargin;
+                    mlp.bottomMargin = bottomMargin;
+                    mlp.leftMargin = bars.left;
+                    mlp.rightMargin = bars.right;
+                    view.setLayoutParams(mlp);
+                }
+            }
+            return WindowInsetsCompat.CONSUMED;
+        });
+        ViewCompat.requestApplyInsets(webView);
+    }
+
+    /**
+     * Dynamically styles the status bar / notch area and navigation bar to match Light vs Dark theme:
+     * - Light theme: white background (#FFFFFF) with BLACK status bar text & icons
+     * - Dark theme: dark navy background (#111827) with WHITE status bar text & icons
+     */
+    @SuppressWarnings("deprecation")
+    public void applySystemBarsTheme(boolean isDark) {
+        currentDarkTheme = isDark;
+        int barBg = isDark ? DARK_BAR_BG : LIGHT_BAR_BG;
+        boolean useDarkIcons = !isDark;
+
         Window window = getWindow();
         View decorView = window.getDecorView();
-        decorView.setBackgroundColor(STATUS_BAR_BG);
+
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setStatusBarColor(barBg);
+        window.setNavigationBarColor(barBg);
+
+        decorView.setBackgroundColor(barBg);
+        View rootContent = findViewById(android.R.id.content);
+        if (rootContent != null) {
+            rootContent.setBackgroundColor(barBg);
+        }
+        if (this.bridge != null && this.bridge.getWebView() != null && this.bridge.getWebView().getParent() instanceof View) {
+            ((View) this.bridge.getWebView().getParent()).setBackgroundColor(barBg);
+        }
 
         WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(window, decorView);
         if (ctrl != null) {
-            // White status bar & nav bar icons on clinical dark navy background
-            ctrl.setAppearanceLightStatusBars(false);
-            ctrl.setAppearanceLightNavigationBars(false);
+            ctrl.setAppearanceLightStatusBars(useDarkIcons);
+            ctrl.setAppearanceLightNavigationBars(useDarkIcons);
         }
 
-        View rootContent = findViewById(android.R.id.content);
-        if (rootContent != null) {
-            rootContent.setBackgroundColor(STATUS_BAR_BG);
-            ViewCompat.setOnApplyWindowInsetsListener(rootContent, (view, windowInsets) -> {
-                Insets bars = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                );
-                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                int bottomPad = Math.max(bars.bottom, ime.bottom);
-                view.setPadding(bars.left, bars.top, bars.right, bottomPad);
-                return WindowInsetsCompat.CONSUMED;
-            });
-            ViewCompat.requestApplyInsets(rootContent);
+        // Legacy compat flag for Android 6-10 OEM ROMs (MIUI / EMUI / One UI)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            int vis = decorView.getSystemUiVisibility();
+            if (useDarkIcons) {
+                vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vis |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+            } else {
+                vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vis &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+            }
+            decorView.setSystemUiVisibility(vis);
         }
     }
 
-    /**
-     * Explicitly opts the Capacitor WebView into Android Autofill Framework
-     * (Google Autofill / Gboard email suggestions / Samsung Pass).
-     */
     @SuppressWarnings("deprecation")
     private void enableWebViewAutofill() {
         if (this.bridge != null && this.bridge.getWebView() != null) {
@@ -88,6 +188,28 @@ public class MainActivity extends BridgeActivity {
                 webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
             }
             webView.getSettings().setSaveFormData(true);
+        }
+    }
+
+    /**
+     * Native plugin allowing JS applyTheme() to update Android notch/status-bar background
+     * and black/white system icons instantaneously when switching Light <-> Dark themes.
+     */
+    @CapacitorPlugin(name = "SystemBars")
+    public static class SystemBarsPlugin extends Plugin {
+
+        @PluginMethod
+        public void setTheme(PluginCall call) {
+            boolean isDark = Boolean.TRUE.equals(call.getBoolean("isDark", false));
+            if (getActivity() instanceof MainActivity) {
+                MainActivity act = (MainActivity) getActivity();
+                act.runOnUiThread(() -> {
+                    act.applySystemBarsTheme(isDark);
+                    call.resolve();
+                });
+            } else {
+                call.resolve();
+            }
         }
     }
 
@@ -111,7 +233,6 @@ public class MainActivity extends BridgeActivity {
                 intent.addCategory(Intent.CATEGORY_BROWSABLE);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
-                // Resolve the default web browser so our own App Link filter never intercepts mobile-auth.html
                 PackageManager pm = getContext().getPackageManager();
                 String myPkg = getContext().getPackageName();
                 Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"));
