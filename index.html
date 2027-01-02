@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ER-Flow Triage" />
-  <title>ER-Flow Triage | نظام متابعة وفرز الطوارئ — Emergency Room Clinical Command</title>
-  <meta name="description" content="ER-Flow Triage — نظام ذكي لمتابعة وفرز مرضى الطوارئ (Zero-PHI) يعمل أوفلاين ومع مزامنة سحابية: حساب NEWS2 وqSOFA وMAP وShock Index، قراءة أوراق التحاليل والملفات بـ Gemini AI، 13 حاسبة طوارئ، مؤقتات Golden Time، وتسليم المناوبات بـ QR وطباعة A4." />
-  <meta name="keywords" content="ER-Flow Triage, ER Flow, نظام طوارئ, فرز الطوارئ, NEWS2, qSOFA, Emergency Medicine, Triage App, Shift Handover, I-PASS, SBAR, IV Drips Calculator, Golden Time KPI, CBAHI, طوارئ السعودية, حاسبات الطوارئ" />
+  <title>ER-Flow Triage | Emergency Room Clinical Command & Triage</title>
+  <meta name="description" content="ER-Flow Triage — Offline-first Zero-PHI Emergency Room triage & clinical command board: NEWS2, qSOFA, MAP, Shock Index, Gemini AI Lab & Chart OCR, 13 ER calculators, Golden Time KPIs, and QR/A4 shift handover." />
+  <meta name="keywords" content="ER-Flow Triage, ER Flow, Emergency Medicine, Triage App, NEWS2, qSOFA, Shift Handover, I-PASS, SBAR, IV Drips Calculator, Golden Time KPI, CBAHI, نظام طوارئ, فرز الطوارئ, حاسبات الطوارئ" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
   <meta name="author" content="ER-Flow Triage" />
   <link rel="canonical" href="https://er-flow-triage.cloud.run/" />
@@ -17,12 +17,12 @@
   <!-- Open Graph / WhatsApp / LinkedIn Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="ER-Flow Triage" />
-  <meta property="og:title" content="ER-Flow Triage | نظام متابعة وفرز الطوارئ الذكي" />
-  <meta property="og:description" content="نظام عملي وسريع لأطباء الطوارئ: فرز المرضى، 13 حاسبة سريرية (HEART, Wells, NIHSS, IV Drips)، قراءة التحاليل بالصورة، مؤقتات Golden Time، وتسليم المناوبات بـ QR وA4." />
+  <meta property="og:title" content="ER-Flow Triage | Smart Emergency Room Triage & Clinical Command" />
+  <meta property="og:description" content="Fast, offline-first Zero-PHI ER triage system: NEWS2, 13 clinical calculators (HEART, Wells, NIHSS, IV Drips), AI Lab & Chart OCR, Golden Time KPIs, and QR/A4 handover." />
   <meta property="og:url" content="https://er-flow-triage.cloud.run/" />
   <meta property="og:image" content="https://er-flow-triage.cloud.run/assets/logo-full.png" />
-  <meta property="og:locale" content="ar_SA" />
-  <meta property="og:locale:alternate" content="en_US" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="ar_SA" />
   <meta property="og:locale:alternate" content="de_DE" />
 
   <!-- Twitter / X Card -->
@@ -37,12 +37,12 @@
     "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "ER-Flow Triage",
-    "alternateName": ["ER-Flow", "نبض الطوارئ", "ER Flow Triage"],
+    "alternateName": ["ER-Flow", "ER Flow Triage", "نبض الطوارئ"],
     "url": "https://er-flow-triage.cloud.run/",
     "image": "https://er-flow-triage.cloud.run/assets/logo-full.png",
     "applicationCategory": "MedicalApplication",
     "operatingSystem": "Web, iOS, Android, iPadOS, Windows, macOS",
-    "inLanguage": ["ar", "en", "de"],
+    "inLanguage": ["en", "ar", "de"],
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "description": "Offline-first Zero-PHI Emergency Room triage, vitals tracking (NEWS2/qSOFA/MAP/SI), 13 clinical calculators including IV drips, lab sheet OCR & delta trend tracker, Golden Time KPIs, and QR/A4 shift handover."
   }
@@ -54,19 +54,20 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=5.7" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" /></noscript>
+  <link rel="stylesheet" href="css/styles.css?v=5.8" />
 </head>
 <body class="mode-simple auth-locked">
   <noscript>
     <div style="padding:16px;background:#eff6ff;color:#0f172a;font-family:sans-serif;text-align:center;">
-      <h1>ER-Flow Triage — نظام متابعة وفرز مرضى الطوارئ</h1>
-      <p>تطبيق ويب سريري لأطباء الطوارئ (Zero-PHI) يعمل أوفلاين ومع مزامنة Firebase لحساب NEWS2 وqSOFA، 13 حاسبة طوارئ، تتبع التحاليل، مؤقتات Golden Time، وتسليم المناوبات. يرجى تفعيل JavaScript لتشغيل التطبيق.</p>
+      <h1>ER-Flow Triage — Smart Emergency Room Clinical Command</h1>
+      <p>Zero-PHI offline-first Emergency Medicine triage app with NEWS2, qSOFA, 13 ER calculators, lab trend tracking, Golden Time KPIs, and QR/A4 shift handover. Please enable JavaScript to launch the app.</p>
     </div>
   </noscript>
 
   <!-- ===================== v5.0 BRAND SPLASH SCREEN ===================== -->
-  <div id="brandSplashScreen" class="brand-splash" onclick="ERFlow.dismissSplash()" role="status" aria-live="polite">
+  <div id="brandSplashScreen" class="brand-splash" onclick="window.ERFlow?.dismissSplash ? ERFlow.dismissSplash() : (this.classList.add('splash-hidden'), this.style.display='none')" role="status" aria-live="polite">
     <div class="splash-inner">
       <div class="splash-logo-ring">
         <img src="assets/logo-full.png" alt="ER-Flow Triage" class="splash-logo-img" />
@@ -85,11 +86,21 @@
         </svg>
       </div>
       <div class="splash-brand-name">ER-Flow Triage</div>
-      <div class="splash-brand-sub" data-i18n="splashSub">نظام متابعة وفرز الطوارئ الذكي • Zero-PHI</div>
+      <div class="splash-brand-sub" data-i18n="splashSub">Smart Emergency Room Triage • Zero-PHI</div>
       <div class="splash-loader"><span class="splash-loader-bar"></span></div>
-      <div class="splash-skip-hint" data-i18n="splashSkip">اضغط للمتابعة</div>
+      <div class="splash-skip-hint" data-i18n="splashSkip">Tap to continue</div>
     </div>
   </div>
+  <script>
+    // Failsafe watchdog: never let the splash overlay stay stuck even if network/JS fails
+    setTimeout(function () {
+      var s = document.getElementById("brandSplashScreen");
+      if (s && !s.classList.contains("splash-hidden")) {
+        s.classList.add("splash-hidden");
+        setTimeout(function () { if (s) s.style.display = "none"; }, 450);
+      }
+    }, 5500);
+  </script>
 
   <!-- ===================== v5.0 WELCOME & INVITE-ONLY ACCESS GATE ===================== -->
   <section id="authGateScreen" class="auth-gate" aria-label="Welcome & Sign In">
@@ -100,8 +111,8 @@
       </div>
       <div style="display:flex;gap:6px;align-items:center;">
         <select id="gateLangSelect" class="lang-chip" onchange="ERFlow.setLanguage(this.value)" aria-label="Language">
-          <option value="ar">🇸🇦 عربي</option>
           <option value="en">🇬🇧 EN</option>
+          <option value="ar">🇸🇦 عربي</option>
           <option value="de">🇩🇪 DE</option>
         </select>
         <button type="button" class="btn btn-sm" id="gateDarkBtn" onclick="ERFlow.toggleDark()" title="Theme">🌙</button>
@@ -112,18 +123,18 @@
       <div class="auth-gate-logo-wrap">
         <img src="assets/logo-full.png" alt="ER-Flow Triage Logo" class="auth-gate-logo" />
       </div>
-      <div class="auth-gate-badge" data-i18n="gateBadge">🔒 نسخة تجريبية خاصة بدعوة من الأدمن فقط</div>
-      <h1 class="auth-gate-title" data-i18n="gateTitle">مرحباً بك في ER-Flow Triage</h1>
-      <p class="auth-gate-subtitle" data-i18n="gateSubtitle">منصة ذكية وسريعة لمتابعة وفرز مرضى الطوارئ — لكل طبيب حسابه ومساحته المستقلة بالكامل بدون أي تداخل مع الآخرين.</p>
+      <div class="auth-gate-badge" data-i18n="gateBadge">🔒 Private Invite-Only Pilot (Admin-Approved Emails)</div>
+      <h1 class="auth-gate-title" data-i18n="gateTitle">Welcome to ER-Flow Triage</h1>
+      <p class="auth-gate-subtitle" data-i18n="gateSubtitle">Fast, intelligent Emergency Room triage & handover — every clinician gets a 100% isolated workspace with zero overlap.</p>
 
       <div class="auth-gate-features">
-        <div class="gate-feat-pill" data-i18n="gateFeat1">🔒 مرضى وأرشيف مستقل 100% لكل بريد</div>
-        <div class="gate-feat-pill" data-i18n="gateFeat2">⚡ NEWS2 • 13 حاسبة • مسح ذكي للتحاليل والملفات</div>
-        <div class="gate-feat-pill" data-i18n="gateFeat3">☁️ مزامنة فورية آمنة + عمل أوفلاين</div>
+        <div class="gate-feat-pill" data-i18n="gateFeat1">🔒 100% isolated patients & archives per email</div>
+        <div class="gate-feat-pill" data-i18n="gateFeat2">⚡ NEWS2 • 13 Calculators • Smart Lab & Chart OCR</div>
+        <div class="gate-feat-pill" data-i18n="gateFeat3">☁️ Instant secure cloud sync + offline mode</div>
       </div>
 
-      <form id="authGateForm" class="auth-gate-form" action="#" method="post" autocomplete="on" onsubmit="event.preventDefault(); ERFlow.handleGateSignIn();">
-        <label class="gate-input-lbl" for="gateEmailHint" data-i18n="gateEmailLbl">البريد الإلكتروني المصرّح به (اختياري لتسريع الاختيار)</label>
+      <form id="authGateForm" class="auth-gate-form" action="#" method="post" autocomplete="on" novalidate onsubmit="event.preventDefault(); if (window.ERFlow && ERFlow.handleGateSignIn) ERFlow.handleGateSignIn(); return false;">
+        <label class="gate-input-lbl" for="gateEmailHint" data-i18n="gateEmailLbl">Approved email address (optional quick hint)</label>
         <div class="gate-email-wrap">
           <input
             id="gateEmailHint"
@@ -139,59 +150,59 @@
             spellcheck="false"
             enterkeyhint="go"
             list="gateEmailSuggestions"
-            oninput="ERFlow.syncGateEmailClearBtn()"
+            oninput="if (window.ERFlow && ERFlow.syncGateEmailClearBtn) ERFlow.syncGateEmailClearBtn()"
           />
           <button
             type="button"
             id="gateEmailClearBtn"
             class="gate-email-clear"
             aria-label="Clear email"
-            title="مسح البريد"
+            title="Clear email"
             style="display:none;"
-            onclick="ERFlow.clearGateEmail()"
+            onclick="if (window.ERFlow && ERFlow.clearGateEmail) ERFlow.clearGateEmail()"
           >✕</button>
         </div>
         <datalist id="gateEmailSuggestions"></datalist>
         <div id="gateQuickEmailChips" class="gate-email-chips" style="display:none;"></div>
-        <button type="submit" id="gateSignInBtn" class="btn btn-primary gate-signin-btn" data-i18n="gateSignInBtn">🔐 تسجيل الدخول بحساب Google المصرّح به</button>
+        <button type="submit" id="gateSignInBtn" class="btn btn-primary gate-signin-btn" data-i18n="gateSignInBtn">🔐 Sign in with Approved Google Account</button>
       </form>
 
       <div id="gateStandaloneFallback" style="display:none;margin-top:10px;">
-        <a id="gateStandaloneLink" class="btn btn-sm btn-primary" href="#" target="_blank" rel="noopener noreferrer" data-i18n="cloudOpenInBrowser">↗️ فتح في نافذة متصفح مستقلة لتسجيل الدخول</a>
+        <a id="gateStandaloneLink" class="btn btn-sm btn-primary" href="#" target="_blank" rel="noopener noreferrer" data-i18n="cloudOpenInBrowser">↗️ Open in Standalone Browser to Sign In</a>
       </div>
 
       <div id="gateStatusMsg" class="gate-status-msg"></div>
 
       <!-- Access Denied / Paused / Expired Feedback Card -->
       <div id="gateDeniedCard" class="gate-denied-card" style="display:none;" role="alert">
-        <div id="gateDeniedTitle" class="gate-denied-title" data-i18n="gateDeniedTitle">⛔ هذا البريد غير مصرّح له بالدخول حالياً</div>
+        <div id="gateDeniedTitle" class="gate-denied-title" data-i18n="gateDeniedTitle">⛔ This email is not authorized yet</div>
         <div id="gateDeniedEmail" class="gate-denied-email" dir="ltr"></div>
         <div id="gateDeniedExpiry" class="gate-denied-expiry" style="display:none;"></div>
-        <div id="gateDeniedDesc" class="gate-denied-desc" data-i18n="gateDeniedDesc">التطبيق في مرحلة التجربة الخاصة بدعوة من الأدمن فقط. أرسل بريدك للأدمن لإضافته وتفعيله فوراً.</div>
+        <div id="gateDeniedDesc" class="gate-denied-desc" data-i18n="gateDeniedDesc">This app is currently in private invite-only access. Contact the Admin to activate your email immediately.</div>
 
         <!-- Admin Renewal & Activation Contact Box -->
         <div id="gateContactBox" class="gate-contact-box">
-          <div class="gate-contact-hdr" data-i18n="gateContactHeader">📞 تواصل مع المسؤول للتفعيل أو التجديد:</div>
+          <div class="gate-contact-hdr" data-i18n="gateContactHeader">📞 Contact Admin for Activation or Renewal:</div>
           <div class="gate-contact-lines">
             <div class="gate-contact-line" dir="ltr">📱 WhatsApp: <b>+249962769660</b></div>
             <div class="gate-contact-line" dir="ltr">📧 Email: <b>dr.amgad.daffallah@gmail.com</b></div>
           </div>
           <div style="display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:8px;">
-            <a id="gateWhatsappLink" class="btn btn-sm btn-whatsapp" href="https://wa.me/249962769660" target="_blank" rel="noopener noreferrer" data-i18n="gateWhatsappBtn">💬 تواصل عبر واتساب الآن</a>
-            <a id="gateEmailLink" class="btn btn-sm" href="mailto:dr.amgad.daffallah@gmail.com" data-i18n="gateEmailBtn">📧 مراسلة البريد الإلكتروني</a>
+            <a id="gateWhatsappLink" class="btn btn-sm btn-whatsapp" href="https://wa.me/249962769660" target="_blank" rel="noopener noreferrer" data-i18n="gateWhatsappBtn">💬 Contact via WhatsApp</a>
+            <a id="gateEmailLink" class="btn btn-sm" href="mailto:dr.amgad.daffallah@gmail.com" data-i18n="gateEmailBtn">📧 Send Email</a>
           </div>
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px;">
-          <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.retryGateSignIn()" data-i18n="btnTryAnotherEmail">🔄 تجربة حساب Google آخر</button>
-          <button type="button" class="btn btn-sm" onclick="ERFlow.copyDeniedEmail()" data-i18n="btnCopyMyEmail">📋 نسخ بريدي لإرساله للأدمن</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="ERFlow.retryGateSignIn()" data-i18n="btnTryAnotherEmail">🔄 Try Another Google Account</button>
+          <button type="button" class="btn btn-sm" onclick="ERFlow.copyDeniedEmail()" data-i18n="btnCopyMyEmail">📋 Copy My Email for Admin</button>
         </div>
       </div>
 
       <div class="auth-gate-footer">
-        <span data-i18n="gateFooterNote">الدخول متاح فقط للبريد الإلكتروني المضاف مسبقاً من قِبل الأدمن. كل طبيب يرى مرضاه ومناوباته الخاصة فقط.</span>
+        <span data-i18n="gateFooterNote">Access is limited to Admin-approved email addresses. Every clinician sees only their own patients and shift records.</span>
         <div style="margin-top:8px;">
-          <a href="./privacy.html" style="color:inherit;text-decoration:underline;opacity:0.9;font-weight:700;">🔒 سياسة الخصوصية وإخلاء المسؤولية / Privacy Policy</a>
+          <a href="./privacy.html" style="color:inherit;text-decoration:underline;opacity:0.9;font-weight:700;">🔒 Privacy Policy & Medical Disclaimer / سياسة الخصوصية</a>
         </div>
       </div>
     </div>
@@ -256,11 +267,11 @@
         </div>
       </div>
 
-      <!-- Sound Alert, Language (AR / EN / DE) & Theme -->
+      <!-- Sound Alert, Language (EN / AR / DE) & Theme -->
       <button id="soundToggleBtn" class="btn btn-sm" onclick="ERFlow.toggleSoundAlerts()" title="Overdue Audio Alerts">🔕</button>
       <select id="langSelect" class="lang-chip" onchange="ERFlow.setLanguage(this.value)" title="Language / اللغة / Sprache" aria-label="Language">
-        <option value="ar">🇸🇦 عربي</option>
         <option value="en">🇬🇧 EN</option>
+        <option value="ar">🇸🇦 عربي</option>
         <option value="de">🇩🇪 DE</option>
       </select>
       <button class="btn btn-sm" onclick="ERFlow.toggleDark()" id="darkBtn" title="Theme">🌙</button>
@@ -1278,6 +1289,6 @@
     <div id="qrFullscreenBody" style="display:flex;flex-direction:column;align-items:center;gap:12px;max-width:460px;width:100%;"></div>
   </div>
 
-  <script type="module" src="js/app.js?v=5.1"></script>
+  <script type="module" src="js/app.js?v=5.8"></script>
 </body>
 </html>

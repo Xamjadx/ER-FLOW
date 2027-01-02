@@ -127,9 +127,9 @@ export const localDB = {
         } catch {}
       }
 
-      // Migrate preferences
+      // Migrate preferences (default launch language: English)
       const legacyTheme = localStorage.getItem(LEGACY_KEYS.theme) === "dark" ? "dark" : "light";
-      const legacyLang = localStorage.getItem(LEGACY_KEYS.lang) === "en" ? "en" : "ar";
+      const legacyLang = localStorage.getItem(LEGACY_KEYS.lang) === "ar" ? "ar" : "en";
       const existingPrefs = await getOne("settings", "prefs");
       if (!existingPrefs) {
         await this.saveSettings({
@@ -211,9 +211,9 @@ export const localDB = {
   async getSettings() {
     try {
       const s = await getOne("settings", "prefs");
-      return s || { id: "prefs", uiMode: "simple", lang: "ar", theme: "light", viewType: "cards", updatedAt: 0 };
+      return s || { id: "prefs", uiMode: "simple", lang: "en", theme: "light", viewType: "cards", updatedAt: 0 };
     } catch {
-      return { id: "prefs", uiMode: "simple", lang: "ar", theme: "light", viewType: "cards", updatedAt: 0 };
+      return { id: "prefs", uiMode: "simple", lang: "en", theme: "light", viewType: "cards", updatedAt: 0 };
     }
   },
   async saveSettings(prefs) {

@@ -1,13 +1,14 @@
-// ER-Flow Triage v5.2 Offline-First Service Worker
-// Uses Network-First for all same-origin app assets so HTML/JS/CSS always stay in sync on updates,
-// while falling back seamlessly to offline cache when hospital Wi-Fi drops.
+// ER-Flow Triage v5.8 Offline-First Service Worker
+// Uses Network-First with timeout for same-origin app assets so HTML/JS/CSS always stay in sync on updates,
+// while falling back cleanly to offline cache when hospital Wi-Fi drops.
 
-const CACHE_NAME = "er-flow-v5-7";
+const CACHE_NAME = "er-flow-v5-8";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./privacy.html",
   "./manifest.json",
+  "./firebase-applet-config.json",
   "./assets/logo-mark.png",
   "./assets/logo-full.png",
   "./assets/icon-192.png",
@@ -39,7 +40,9 @@ const STATIC_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(asset)))
+    ).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -48,10 +51,23 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
+
+async function fetchWithTimeout(url, timeoutMs = 5500) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      cache: "no-cache",
+      credentials: "same-origin",
+      signal: ctrl.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
@@ -61,9 +77,9 @@ self.addEventListener("fetch", (event) => {
   // Never intercept cross-origin Firebase / Google Auth / Gemini API requests
   if (url.origin !== self.location.origin) return;
 
-  // Network-first with offline cache fallback for all same-origin app files
+  // Network-first with timeout and offline cache fallback (avoids mode:'navigate' Request clone errors)
   event.respondWith(
-    fetch(req, { cache: "no-cache" })
+    fetchWithTimeout(req.url, 5500)
       .then((res) => {
         if (res && res.ok) {
           const clone = res.clone();
@@ -71,6 +87,14 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((r) => r || (req.mode === "navigate" ? caches.match("./index.html") : undefined)))
+      .catch(async () => {
+        const cached = await caches.match(req, { ignoreSearch: true });
+        if (cached) return cached;
+        if (req.mode === "navigate") {
+          const idx = await caches.match("./index.html", { ignoreSearch: true });
+          if (idx) return idx;
+        }
+        return new Response("Offline", { status: 503, statusText: "Offline" });
+      })
   );
 });

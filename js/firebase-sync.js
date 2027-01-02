@@ -9,6 +9,8 @@ import {
   indexedDBLocalPersistence,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithCredential,
   signOut,
   onAuthStateChanged
@@ -300,7 +302,7 @@ function sanitizeSettingsForFirestore(prefs, uid) {
   return {
     ownerId: uid,
     uiMode: prefs.uiMode === "pro" ? "pro" : "simple",
-    lang: ["ar", "en", "de"].includes(prefs.lang) ? prefs.lang : "ar",
+    lang: ["en", "ar", "de"].includes(prefs.lang) ? prefs.lang : "en",
     theme: prefs.theme === "dark" ? "dark" : "light",
     viewType: prefs.viewType === "table" ? "table" : "cards",
     updatedAt: clampTs(prefs.updatedAt, Date.now())
@@ -315,11 +317,42 @@ function isCapacitorNative() {
   }
 }
 
+function withTimeout(promise, ms, label = "timeout") {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`Operation timed out (${label})`);
+      err.code = "timeout";
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+async function fetchJsonWithTimeout(url, ms = 5500) {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+  try {
+    const res = await fetch(url, { cache: "no-cache", signal: ctrl?.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function initFirebase() {
   try {
-    const res = await fetch("./firebase-applet-config.json", { cache: "no-store" });
-    if (!res.ok) throw new Error("Missing firebase-applet-config.json");
-    const cfg = await res.json();
+    let cfg;
+    try {
+      cfg = await fetchJsonWithTimeout("./firebase-applet-config.json", 5500);
+    } catch {
+      const res = await fetch("./firebase-applet-config.json");
+      if (!res.ok) throw new Error("Missing firebase-applet-config.json");
+      cfg = await res.json();
+    }
     app = initializeApp(cfg);
     if (isCapacitorNative()) {
       // Avoid WKWebView auth hang in iOS Capacitor by explicitly using IndexedDB persistence
@@ -349,6 +382,16 @@ export async function initFirebase() {
           if (res?.url) handleIncomingMobileAuthUrl(res.url);
         })
         .catch(() => {});
+    } else {
+      // Complete any pending web signInWithRedirect without blocking app boot
+      getRedirectResult(auth).catch((err) => {
+        const code = String(err?.code || "");
+        if (code && code !== "auth/no-auth-event" && code !== "auth/null-user") {
+          window.dispatchEvent(new CustomEvent("erflow-web-auth-error", {
+            detail: { code, message: err?.message || String(err) }
+          }));
+        }
+      });
     }
     return { ready: true, projectId: cfg.projectId, databaseId: cfg.firestoreDatabaseId };
   } catch (err) {
@@ -584,10 +627,22 @@ export async function signInWithGoogle(loginHintEmail = "") {
   const hint = String(loginHintEmail || "").trim();
   const provider = new GoogleAuthProvider();
   const params = { prompt: "select_account" };
-  if (hint) params.login_hint = hint;
+  if (isValidEmailAddress(hint)) params.login_hint = normalizeEmail(hint);
   provider.setCustomParameters(params);
-  const cred = await signInWithPopup(auth, provider);
-  return cred.user;
+  try {
+    const cred = await signInWithPopup(auth, provider);
+    return cred.user;
+  } catch (err) {
+    const code = String(err?.code || "");
+    if (
+      !isEmbeddedPreview() &&
+      (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment")
+    ) {
+      await signInWithRedirect(auth, provider);
+      return { redirecting: true };
+    }
+    throw err;
+  }
 }
 
 export async function signOutUser() {
@@ -623,20 +678,14 @@ export function observeAuth(callbacks) {
       return;
     }
 
-    // Authenticated connectivity probe on user's own settings doc
-    try {
-      await getDocFromServer(doc(db, "userSettings", uid));
-    } catch (err) {
-      if (String(err?.message || "").toLowerCase().includes("the client is offline")) {
+    // Non-blocking connectivity probe so real-time patient listeners attach immediately
+    withTimeout(getDocFromServer(doc(db, "userSettings", uid)), 5000, "settings_probe").catch((err) => {
+      if (auth?.currentUser?.uid !== uid) return;
+      const msg = String(err?.message || "").toLowerCase();
+      if (!navigator.onLine || msg.includes("offline") || err?.code === "unavailable" || err?.code === "timeout") {
         callbacks.onStatus?.("offline");
       }
-    }
-
-    // Guard again after async probe in case user signed out or switched accounts
-    if (auth?.currentUser?.uid !== uid) {
-      stopListeners();
-      return;
-    }
+    });
 
     // 1. User-scoped Patients listener
     const patientsCol = collection(db, "users", uid, "patients");
@@ -898,14 +947,14 @@ export async function checkUserAccess(user) {
 
   const ref = doc(db, "allowedUsers", emailLower);
   try {
-    const snap = await getDocFromServer(ref);
+    const snap = await withTimeout(getDocFromServer(ref), 6000, "allowlist");
     if (!snap.exists()) {
       return { allowed: false, isAdmin: false, isBootstrapAdmin: false, reason: "not_invited" };
     }
     return evaluateAllowlistRecord(snap.data(), false);
   } catch (err) {
     const msg = String(err?.message || "").toLowerCase();
-    const isOffline = !navigator.onLine || msg.includes("offline") || err?.code === "unavailable";
+    const isOffline = !navigator.onLine || msg.includes("offline") || err?.code === "unavailable" || err?.code === "timeout";
     if (isOffline) {
       try {
         const cached = await getDoc(ref);

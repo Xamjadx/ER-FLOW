@@ -64,8 +64,9 @@ import { generateQrSvg, generateQrCanvasDataUrl } from "./qrcode-gen.js";
 
 // ===================== STATE =====================
 const ACTIVE_UID_KEY = "er_flow_active_uid_v5";
+const LANG_EXPLICIT_KEY = "er_flow_lang_explicit_v58";
 
-let lang = "ar";
+let lang = "en";
 let uiMode = "simple"; // "simple" | "pro"
 let theme = "light";   // "light" | "dark"
 let viewType = "cards"; // "cards" | "table" (Pro mode)
@@ -98,7 +99,7 @@ let optionalAddExpanded = false;
 let toastTimer = null;
 
 function t(key) {
-  return (I18N[lang] && I18N[lang][key]) || I18N.ar[key] || key;
+  return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || I18N.ar[key] || key;
 }
 
 function escapeHtml(s) {
@@ -443,15 +444,18 @@ function toggleOptionalAddFields() {
   updateAddOptionalVisibility();
 }
 
-// ===================== LANGUAGE ENGINE (AR / EN / DE) =====================
+// ===================== LANGUAGE ENGINE (EN / AR / DE) =====================
 function toggleLanguage() {
-  const order = ["ar", "en", "de"];
+  const order = ["en", "ar", "de"];
   const next = order[(order.indexOf(lang) + 1) % order.length];
   setLanguage(next, true);
 }
 
 function setLanguage(newLang, persist = true) {
-  lang = ["ar", "en", "de"].includes(newLang) ? newLang : "ar";
+  lang = ["en", "ar", "de"].includes(newLang) ? newLang : "en";
+  if (persist) {
+    try { localStorage.setItem(LANG_EXPLICIT_KEY, lang); } catch {}
+  }
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
 
@@ -2313,17 +2317,22 @@ function setAuthLocked(locked) {
 
 function maybeHideSplash(force = false) {
   if (splashDismissed) return;
-  if (!authResolved) return;
+  if (!authResolved && !force) return;
   if (!splashMinElapsed && !force) return;
   splashDismissed = true;
   const el = document.getElementById("brandSplashScreen");
-  if (el) el.classList.add("splash-hidden");
+  if (el) {
+    el.classList.add("splash-hidden");
+    setTimeout(() => {
+      if (el.classList.contains("splash-hidden")) {
+        el.style.display = "none";
+      }
+    }, 440);
+  }
 }
 
 function dismissSplash() {
-  if (authResolved) {
-    maybeHideSplash(true);
-  }
+  maybeHideSplash(true);
 }
 
 function setGateStatus(text = "", color = "var(--text-muted)") {
@@ -2480,34 +2489,63 @@ function pickGateEmail(email) {
 }
 
 function renderGateEmailSuggestions(autoFillLast = false) {
-  const emails = getRememberedGateEmails();
-  const dl = document.getElementById("gateEmailSuggestions");
-  if (dl) {
-    dl.innerHTML = emails.map((em) => `<option value="${esc(em)}"></option>`).join("");
-  }
-  const chips = document.getElementById("gateQuickEmailChips");
-  if (chips) {
-    if (emails.length > 0) {
-      chips.style.display = "flex";
-      chips.innerHTML = emails
-        .map((em) => `<button type="button" class="gate-email-chip" onclick="ERFlow.pickGateEmail('${esc(em)}')">📧 ${esc(em)}</button>`)
-        .join("");
-    } else {
-      chips.style.display = "none";
-      chips.innerHTML = "";
+  try {
+    const emails = getRememberedGateEmails();
+    const dl = document.getElementById("gateEmailSuggestions");
+    if (dl) {
+      dl.innerHTML = emails.map((em) => `<option value="${escapeHtml(em)}"></option>`).join("");
     }
+    const chips = document.getElementById("gateQuickEmailChips");
+    if (chips) {
+      if (emails.length > 0) {
+        chips.style.display = "flex";
+        chips.innerHTML = emails
+          .map((em) => `<button type="button" class="gate-email-chip" onclick="ERFlow.pickGateEmail('${escapeAttr(em)}')">📧 ${escapeHtml(em)}</button>`)
+          .join("");
+      } else {
+        chips.style.display = "none";
+        chips.innerHTML = "";
+      }
+    }
+    const inp = document.getElementById("gateEmailHint");
+    if (autoFillLast && inp && !inp.value.trim() && emails.length > 0) {
+      inp.value = emails[0];
+    }
+    syncGateEmailClearBtn();
+  } catch (err) {
+    console.warn("Gate email suggestions skipped:", err);
   }
-  const inp = document.getElementById("gateEmailHint");
-  if (autoFillLast && inp && !inp.value.trim() && emails.length > 0) {
-    inp.value = emails[0];
+}
+
+function formatFriendlyAuthError(err) {
+  const code = String(err?.code || "");
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    return lang === "de"
+      ? "Anmeldefenster wurde geschlossen. Bitte erneut versuchen."
+      : (lang === "ar" ? "تم إغلاق نافذة تسجيل الدخول قبل الإكمال — اضغط الزر للمحاولة مرة أخرى." : "Sign-in window was closed before completing. Please try again.");
   }
-  syncGateEmailClearBtn();
+  if (code === "auth/popup-blocked") {
+    return lang === "de"
+      ? "Pop-up blockiert — bitte Pop-ups erlauben oder im Browser öffnen."
+      : (lang === "ar" ? "المتصفح منع النافذة المنبثقة — اسمح بالنوافذ المنبثقة أو افتح الرابط في متصفح مستقل." : "Popup blocked by browser — allow popups or open in a standalone browser.");
+  }
+  if (code === "auth/network-request-failed") {
+    return lang === "de"
+      ? "Netzwerkfehler bei Google-Anmeldung. Internetverbindung prüfen."
+      : (lang === "ar" ? "تعذّر الاتصال بخوادم Google — تأكد من اتصال الإنترنت وحاول مرة أخرى." : "Network error connecting to Google — check your internet connection and retry.");
+  }
+  if (code === "auth/unauthorized-domain") {
+    return lang === "de"
+      ? "Diese Domain ist für Google-Anmeldung nicht freigegeben."
+      : (lang === "ar" ? "هذا النطاق غير مفعّل لتسجيل الدخول — استخدم الرابط الرسمي https://er-flow-triage.cloud.run" : "This domain is not authorized for Google Sign-In — use https://er-flow-triage.cloud.run");
+  }
+  return err?.message || String(err);
 }
 
 async function handleGateSignIn(overrideHint = null) {
   const inp = document.getElementById("gateEmailHint");
   const hint = overrideHint !== null ? String(overrideHint).trim() : String(inp?.value || "").trim();
-  if (hint && hint.includes("@")) rememberGateEmail(hint);
+  if (hint && isValidEmailAddress(hint)) rememberGateEmail(hint);
   const btn = document.getElementById("gateSignInBtn");
   clearGateDenied();
   setGateStatus(
@@ -2528,10 +2566,17 @@ async function handleGateSignIn(overrideHint = null) {
               : "🌐 Complete Google Sign-In in the opened browser, then return to the app."),
         "var(--primary)"
       );
+    } else if (res && res.redirecting) {
+      setGateStatus(
+        lang === "de"
+          ? "🔄 Weiterleitung zu Google..."
+          : (lang === "ar" ? "🔄 جاري التحويل لصفحة تسجيل الدخول الآمنة من Google..." : "🔄 Redirecting to Google Sign-In..."),
+        "var(--primary)"
+      );
     }
   } catch (err) {
     const code = err?.code || "";
-    setGateStatus("❌ " + (err?.message || String(err)), "var(--red)");
+    setGateStatus("❌ " + formatFriendlyAuthError(err), "var(--red)");
     if (["auth/popup-blocked", "auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/unauthorized-domain"].includes(code)) {
       const fbBox = document.getElementById("gateStandaloneFallback");
       if (fbBox) fbBox.style.display = "block";
@@ -2550,6 +2595,10 @@ window.addEventListener("erflow-mobile-auth-completing", () => {
 window.addEventListener("erflow-mobile-auth-error", (ev) => {
   const msg = ev?.detail?.message || "Sign-in failed";
   setGateStatus("❌ " + msg, "var(--red)");
+});
+window.addEventListener("erflow-web-auth-error", (ev) => {
+  const detail = ev?.detail || {};
+  setGateStatus("❌ " + formatFriendlyAuthError(detail), "var(--red)");
 });
 
 function retryGateSignIn() {
@@ -2875,6 +2924,15 @@ async function handleGoogleSignIn(loginHintEmail = "") {
     }
     const user = await signInWithGoogle(hint);
     if (!user) return;
+    if (user.pendingExternalAuth || user.redirecting) {
+      if (msg) {
+        msg.style.color = "var(--primary)";
+        msg.textContent = lang === "ar"
+          ? "🌐 أكمل تسجيل الدخول في صفحة Google المفتوحة..."
+          : "🌐 Complete Google Sign-In in the opened page...";
+      }
+      return;
+    }
     if (msg) {
       msg.style.color = "var(--green)";
       msg.textContent = lang === "de"
@@ -2887,7 +2945,7 @@ async function handleGoogleSignIn(loginHintEmail = "") {
     const code = err?.code || "";
     if (msg) {
       msg.style.color = "var(--red)";
-      msg.textContent = "❌ " + (err?.message || String(err));
+      msg.textContent = "❌ " + formatFriendlyAuthError(err);
     }
     if (["auth/popup-blocked", "auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/unauthorized-domain"].includes(code)) {
       const fbBox = document.getElementById("cloudStandaloneFallback");
@@ -3778,297 +3836,346 @@ window.addEventListener("offline", () => {
 
 // ===================== BOOTSTRAP =====================
 async function init() {
-  // Show Brand Splash for at least 1.65s so user sees the ER-Flow identity first
+  // Snappy 650ms brand reveal + hard 3.5s failsafe so the splash screen can NEVER stick
   setTimeout(() => {
     splashMinElapsed = true;
     maybeHideSplash(false);
-  }, 1650);
-
-  const isNativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
-  if (isNativeApp) {
-    document.body.classList.add("native-app");
-    window.Capacitor?.Plugins?.SplashScreen?.hide?.().catch?.(() => {});
-    window.Capacitor?.Plugins?.App?.addListener?.("backButton", ({ canGoBack }) => {
-      const openModals = Array.from(document.querySelectorAll(".modal-backdrop.open"));
-      if (openModals.length > 0) {
-        openModals[openModals.length - 1].classList.remove("open");
-        return;
-      }
-      if (document.getElementById("simpleToolsMenu")?.classList.contains("open")) {
-        closeSimpleMenu();
-        return;
-      }
-      if (canGoBack) {
-        window.history.back();
-      } else {
-        window.Capacitor?.Plugins?.App?.minimizeApp?.().catch?.(() => {
-          window.Capacitor?.Plugins?.App?.exitApp?.();
-        });
-      }
-    });
-  }
-
-  // Register offline PWA service worker safely (web browsers only; native apps bundle assets locally)
-  if (!isNativeApp && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
-
-  await localDB.initAndMigrate();
-
-  soundAlertsEnabled = localStorage.getItem("er_flow_sound_alerts") === "1";
-  const soundBtn = document.getElementById("soundToggleBtn");
-  if (soundBtn) soundBtn.textContent = soundAlertsEnabled ? "🔔" : "🔕";
-
-  const prefs = await localDB.getSettings();
-  theme = prefs.theme || "light";
-  lang = prefs.lang || "ar";
-  uiMode = prefs.uiMode || "simple";
-  viewType = prefs.viewType || "cards";
-
-  applyTheme(theme, false);
-  document.getElementById("viewCardsBtn")?.classList.toggle("active", viewType === "cards");
-  document.getElementById("viewTableBtn")?.classList.toggle("active", viewType === "table");
-
-  // Keep workspace locked and clinical memory empty until invite-only auth succeeds
-  patients = [];
-  shiftArchives = [];
-  customTemplates = {};
-  setAuthLocked(true);
-  applyUiMode(uiMode, false);
-  setLanguage(lang, false);
-
-  // Stash incoming QR / Shift Transfer link (?handoff=...) until authorized clinician signs in
-  const urlParams = new URLSearchParams(window.location.search);
-  const handoffParam = urlParams.get("handoff");
-  if (handoffParam && (handoffParam.startsWith("ERFLOW4:") || handoffParam.startsWith("ERFLOW3:"))) {
-    window.history.replaceState({}, document.title, window.location.pathname);
-    pendingHandoffParam = handoffParam;
-  }
-
-  // Initialize Firebase Auth + Firestore Enterprise (strict server-side invite-only allowlist)
-  renderGateEmailSuggestions(true);
-  const fbInfo = await initFirebase();
-  if (fbInfo.ready) {
-    observeAuth({
-      onSignedIn: async (user) => {
-        const emailLower = normalizeEmail(user?.email || "");
-        if (emailLower) rememberGateEmail(emailLower);
-        setGateStatus(
-          lang === "de"
-            ? "⏳ Zugangs-Berechtigung wird geprüft..."
-            : (lang === "ar" ? "⏳ جاري التحقق من صلاحية بريدك الإلكتروني..." : "⏳ Verifying your email access..."),
-          "var(--primary)"
-        );
-
-        // 1. Server-side invite-only allowlist + subscription expiry check
-        const access = await checkUserAccess(user);
-        if (!access.allowed) {
-          await signOutUser();
-          cloudUser = null;
-          isCurrentUserAdmin = false;
-          currentUserExpiresAt = 0;
-          await wipeLocalAccountState();
-          updateSyncBadge("local");
-          renderCloudAuthUI();
-          setAuthLocked(true);
-          setGateStatus("");
-          showGateDenied(user?.email || emailLower, access.reason || "not_invited", access.expiresAt || 0);
-          authResolved = true;
-          maybeHideSplash(false);
-          return false;
-        }
-
-        // 2. Optional per-device Google account lock check (if enabled by user on this device)
-        const savedList = loadSavedGoogleAccounts();
-        if (isGoogleAccountLockEnabled() && savedList.length > 0 && emailLower && !savedList.some((a) => a.email.toLowerCase() === emailLower)) {
-          await signOutUser();
-          cloudUser = null;
-          isCurrentUserAdmin = false;
-          currentUserExpiresAt = 0;
-          await wipeLocalAccountState();
-          updateSyncBadge("local");
-          renderCloudAuthUI();
-          setAuthLocked(true);
-          const errText = lang === "de"
-            ? `⛔ Konto (${user.email}) ist nicht in deiner lokalen Kontoliste.`
-            : (lang === "ar"
-              ? `⛔ الحساب (${user.email}) غير مدرج ضمن قائمة حسابات هذا الجهاز.`
-              : `⛔ Account (${user.email}) is not in this device's allowed accounts list.`);
-          setGateStatus(errText, "var(--red)");
-          authResolved = true;
-          maybeHideSplash(false);
-          return false;
-        }
-
-        // 3. Strict Per-Account Local Isolation (NEVER leak IndexedDB data across different emails!)
-        const prevUid = localStorage.getItem(ACTIVE_UID_KEY);
-        const sameReturningAccount = prevUid && prevUid === user.uid;
-        if (!sameReturningAccount) {
-          patients = [];
-          shiftArchives = [];
-          customTemplates = {};
-          selectedPatientId = null;
-          await localDB.clearAllUserData();
-          localStorage.setItem(ACTIVE_UID_KEY, user.uid);
-        } else {
-          // Same returning clinician on same device: load offline cache to merge any offline edits
-          const storedTpls = await localDB.getAllTemplates();
-          customTemplates = {};
-          storedTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
-          shiftArchives = await localDB.getAllArchives();
-          patients = await localDB.getAllPatients();
-        }
-
-        if (emailLower) {
-          addSavedGoogleAccount(emailLower, user.displayName || "", true);
-        }
-
-        cloudUser = user;
-        isCurrentUserAdmin = !!access.isAdmin || isAdminUser(user);
-        currentUserExpiresAt = isCurrentUserAdmin ? 0 : Number(access.expiresAt || 0);
-        clearGateDenied();
-        setAuthLocked(false);
-        updateSyncBadge("syncing");
-        const syncBadgeEl = document.getElementById("syncBadge");
-        if (syncBadgeEl) syncBadgeEl.title = user.email || "";
-        renderCloudAuthUI();
-        populateComplaintSelects();
-        renderBoard();
-
-        authResolved = true;
-        maybeHideSplash(false);
-
-        // Auto-provision Dr. Amgad's additional Admin emails in Firestore when Admin signs in
-        if (isCurrentUserAdmin) {
-          ensureDefaultCoAdmins().catch(() => {});
-        } else if (currentUserExpiresAt > 0) {
-          const rem = formatSubRemaining(currentUserExpiresAt);
-          if (!rem.expired && rem.daysLeft <= 3) {
-            showToast(
-              lang === "ar"
-                ? `⚠️ تنبيه: متبقي ${rem.daysLeft} أيام على انتهاء اشتراكك — تواصل مع المسؤول للتجديد.`
-                : `⚠️ Reminder: ${rem.daysLeft} day(s) left on your subscription.`
-            );
-          }
-        }
-
-        if (sameReturningAccount && (patients.length || shiftArchives.length || Object.keys(customTemplates).length)) {
-          try {
-            await mergeLocalToCloud({
-              patients,
-              archives: shiftArchives,
-              templates: Object.values(customTemplates).map(templateToStorage)
-            });
-          } catch (err) {
-            console.warn("Merge warning:", err);
-          }
-        }
-
-        // Trigger any stashed QR shift handoff link now that this doctor is authenticated
-        if (pendingHandoffParam) {
-          const code = pendingHandoffParam;
-          pendingHandoffParam = null;
-          setTimeout(() => importShiftTransferFromBox(code), 450);
-        }
-
-        return true;
-      },
-      onSignedOut: async () => {
-        const hadUser = !!cloudUser;
-        cloudUser = null;
-        isCurrentUserAdmin = false;
-        currentUserExpiresAt = 0;
-        stopAdminListener();
-        if (hadUser) {
-          await wipeLocalAccountState();
-        }
-        updateSyncBadge("local");
-        renderCloudAuthUI();
-        renderGateEmailSuggestions(true);
-        setAuthLocked(true);
-        authResolved = true;
-        maybeHideSplash(false);
-      },
-      onPatientsSnapshot: async (remotePatients, fromCache) => {
-        patients = remotePatients;
-        await localDB.replaceAllPatients(patients);
-        renderBoard();
-        if (document.getElementById("detailModal").classList.contains("open") && selectedPatientId) {
-          const p = patients.find((x) => x.id === selectedPatientId);
-          if (p) refreshDetailModalContent(p);
-        }
-        updateSyncBadge(fromCache && !navigator.onLine ? "offline" : "connected");
-      },
-      onArchivesSnapshot: async (remoteArchives) => {
-        shiftArchives = remoteArchives;
-        await localDB.replaceAllArchives(shiftArchives);
-        if (document.getElementById("archivesModal").classList.contains("open")) renderArchivesList();
-      },
-      onTemplatesSnapshot: async (remoteTpls) => {
-        customTemplates = {};
-        remoteTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
-        await localDB.replaceAllTemplates(remoteTpls);
-        populateComplaintSelects();
-        if (document.getElementById("templatesModal").classList.contains("open")) {
-          renderCustomTemplatesList();
-          renderBuiltinGuidesBrowser();
-        }
-      },
-      onSettingsSnapshot: async (remotePrefs) => {
-        if (!remotePrefs) return;
-        if (remotePrefs.theme && remotePrefs.theme !== theme) applyTheme(remotePrefs.theme, false);
-        if (remotePrefs.viewType && remotePrefs.viewType !== viewType) {
-          viewType = remotePrefs.viewType;
-          document.getElementById("viewCardsBtn")?.classList.toggle("active", viewType === "cards");
-          document.getElementById("viewTableBtn")?.classList.toggle("active", viewType === "table");
-        }
-        if (remotePrefs.uiMode && remotePrefs.uiMode !== uiMode) applyUiMode(remotePrefs.uiMode, false);
-        if (remotePrefs.lang && remotePrefs.lang !== lang) setLanguage(remotePrefs.lang, false);
-        await localDB.saveSettings({ uiMode, lang, theme, viewType, updatedAt: remotePrefs.updatedAt || Date.now() });
-      },
-      onStatus: (st) => updateSyncBadge(st),
-      onError: async (err) => {
-        updateSyncBadge("error");
-        // If Admin paused/revoked or subscription expired mid-session, Firestore returns permission-denied
-        if (err?.code === "permission-denied" && cloudUser && !isCurrentUserAdmin) {
-          const email = cloudUser.email || "";
-          const exp = currentUserExpiresAt;
-          const isExp = exp > 0 && Date.now() >= exp;
-          await signOutUser();
-          cloudUser = null;
-          isCurrentUserAdmin = false;
-          await wipeLocalAccountState();
-          setAuthLocked(true);
-          showGateDenied(email, isExp ? "expired" : "paused", exp);
-        }
-      }
-    });
-  } else {
-    updateSyncBadge("offline");
-    setAuthLocked(true);
-    showGateDenied("", "offline_unverified");
-    authResolved = true;
-    maybeHideSplash(false);
-  }
-
-  // Refresh timers, LOS, subscription expiry, and optional overdue alerts every 30s (only when unlocked)
-  setInterval(async () => {
-    if (!document.body.classList.contains("auth-locked")) {
-      if (!isCurrentUserAdmin && currentUserExpiresAt > 0 && Date.now() >= currentUserExpiresAt) {
-        const email = cloudUser?.email || "";
-        const exp = currentUserExpiresAt;
-        await signOutUser();
-        cloudUser = null;
-        isCurrentUserAdmin = false;
-        await wipeLocalAccountState();
-        setAuthLocked(true);
-        showGateDenied(email, "expired", exp);
-        return;
-      }
-      renderBoard();
-      checkOverdueAudioAlerts();
+  }, 650);
+  setTimeout(() => {
+    if (!splashDismissed) {
+      authResolved = true;
+      maybeHideSplash(true);
     }
-  }, 30000);
+  }, 3500);
+
+  const raceTimeout = (promise, ms, fallbackValue = null) =>
+    Promise.race([
+      Promise.resolve(promise).catch(() => fallbackValue),
+      new Promise((resolve) => setTimeout(() => resolve(fallbackValue), ms))
+    ]);
+
+  try {
+    const isNativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
+    if (isNativeApp) {
+      document.body.classList.add("native-app");
+      window.Capacitor?.Plugins?.SplashScreen?.hide?.().catch?.(() => {});
+      window.Capacitor?.Plugins?.App?.addListener?.("backButton", ({ canGoBack }) => {
+        const openModals = Array.from(document.querySelectorAll(".modal-backdrop.open"));
+        if (openModals.length > 0) {
+          openModals[openModals.length - 1].classList.remove("open");
+          return;
+        }
+        if (document.getElementById("simpleToolsMenu")?.classList.contains("open")) {
+          closeSimpleMenu();
+          return;
+        }
+        if (canGoBack) {
+          window.history.back();
+        } else {
+          window.Capacitor?.Plugins?.App?.minimizeApp?.().catch?.(() => {
+            window.Capacitor?.Plugins?.App?.exitApp?.();
+          });
+        }
+      });
+    }
+
+    // Register offline PWA service worker safely (web browsers only; native apps bundle assets locally)
+    if (!isNativeApp && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+
+    await raceTimeout(localDB.initAndMigrate(), 2500);
+
+    soundAlertsEnabled = localStorage.getItem("er_flow_sound_alerts") === "1";
+    const soundBtn = document.getElementById("soundToggleBtn");
+    if (soundBtn) soundBtn.textContent = soundAlertsEnabled ? "🔔" : "🔕";
+
+    const prefs = (await raceTimeout(localDB.getSettings(), 2000, null)) || {
+      uiMode: "simple",
+      lang: "en",
+      theme: "light",
+      viewType: "cards"
+    };
+    const explicitLang = (() => {
+      try { return localStorage.getItem(LANG_EXPLICIT_KEY); } catch { return null; }
+    })();
+    theme = prefs.theme || "light";
+    lang = explicitLang && ["en", "ar", "de"].includes(explicitLang) ? explicitLang : "en";
+    uiMode = prefs.uiMode || "simple";
+    viewType = prefs.viewType || "cards";
+
+    applyTheme(theme, false);
+    document.getElementById("viewCardsBtn")?.classList.toggle("active", viewType === "cards");
+    document.getElementById("viewTableBtn")?.classList.toggle("active", viewType === "table");
+
+    // Keep workspace locked and clinical memory empty until invite-only auth succeeds
+    patients = [];
+    shiftArchives = [];
+    customTemplates = {};
+    setAuthLocked(true);
+    applyUiMode(uiMode, false);
+    setLanguage(lang, false);
+
+    // Stash incoming QR / Shift Transfer link (?handoff=...) until authorized clinician signs in
+    const urlParams = new URLSearchParams(window.location.search);
+    const handoffParam = urlParams.get("handoff");
+    if (handoffParam && (handoffParam.startsWith("ERFLOW4:") || handoffParam.startsWith("ERFLOW3:"))) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      pendingHandoffParam = handoffParam;
+    }
+
+    // Initialize Firebase Auth + Firestore Enterprise (strict server-side invite-only allowlist)
+    renderGateEmailSuggestions(true);
+    const fbInfo = await initFirebase();
+    if (fbInfo.ready) {
+      observeAuth({
+        onSignedIn: async (user) => {
+          try {
+            const emailLower = normalizeEmail(user?.email || "");
+            if (emailLower) rememberGateEmail(emailLower);
+            setGateStatus(
+              lang === "de"
+                ? "⏳ Zugangs-Berechtigung wird geprüft..."
+                : (lang === "ar" ? "⏳ جاري التحقق من صلاحية بريدك الإلكتروني..." : "⏳ Verifying your email access..."),
+              "var(--primary)"
+            );
+
+            // 1. Server-side invite-only allowlist + subscription expiry check
+            const access = await checkUserAccess(user);
+            if (!access.allowed) {
+              await signOutUser();
+              cloudUser = null;
+              isCurrentUserAdmin = false;
+              currentUserExpiresAt = 0;
+              await wipeLocalAccountState();
+              updateSyncBadge("local");
+              renderCloudAuthUI();
+              setAuthLocked(true);
+              setGateStatus("");
+              showGateDenied(user?.email || emailLower, access.reason || "not_invited", access.expiresAt || 0);
+              authResolved = true;
+              maybeHideSplash(false);
+              return false;
+            }
+
+            // 2. Optional per-device Google account lock check (if enabled by user on this device)
+            const savedList = loadSavedGoogleAccounts();
+            if (isGoogleAccountLockEnabled() && savedList.length > 0 && emailLower && !savedList.some((a) => a.email.toLowerCase() === emailLower)) {
+              await signOutUser();
+              cloudUser = null;
+              isCurrentUserAdmin = false;
+              currentUserExpiresAt = 0;
+              await wipeLocalAccountState();
+              updateSyncBadge("local");
+              renderCloudAuthUI();
+              setAuthLocked(true);
+              const errText = lang === "de"
+                ? `⛔ Konto (${user.email}) ist nicht in deiner lokalen Kontoliste.`
+                : (lang === "ar"
+                  ? `⛔ الحساب (${user.email}) غير مدرج ضمن قائمة حسابات هذا الجهاز.`
+                  : `⛔ Account (${user.email}) is not in this device's allowed accounts list.`);
+              setGateStatus(errText, "var(--red)");
+              authResolved = true;
+              maybeHideSplash(false);
+              return false;
+            }
+
+            // 3. Strict Per-Account Local Isolation (NEVER leak IndexedDB data across different emails!)
+            const prevUid = localStorage.getItem(ACTIVE_UID_KEY);
+            const sameReturningAccount = prevUid && prevUid === user.uid;
+            if (!sameReturningAccount) {
+              patients = [];
+              shiftArchives = [];
+              customTemplates = {};
+              selectedPatientId = null;
+              await localDB.clearAllUserData();
+              localStorage.setItem(ACTIVE_UID_KEY, user.uid);
+            } else {
+              // Same returning clinician on same device: load offline cache in parallel
+              const [storedTpls, storedArch, storedPts] = await Promise.all([
+                localDB.getAllTemplates(),
+                localDB.getAllArchives(),
+                localDB.getAllPatients()
+              ]);
+              customTemplates = {};
+              storedTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
+              shiftArchives = storedArch;
+              patients = storedPts;
+            }
+
+            if (emailLower) {
+              addSavedGoogleAccount(emailLower, user.displayName || "", true);
+            }
+
+            cloudUser = user;
+            isCurrentUserAdmin = !!access.isAdmin || isAdminUser(user);
+            currentUserExpiresAt = isCurrentUserAdmin ? 0 : Number(access.expiresAt || 0);
+            clearGateDenied();
+            setAuthLocked(false);
+            updateSyncBadge("syncing");
+            const syncBadgeEl = document.getElementById("syncBadge");
+            if (syncBadgeEl) syncBadgeEl.title = user.email || "";
+            renderCloudAuthUI();
+            populateComplaintSelects();
+            renderBoard();
+
+            authResolved = true;
+            maybeHideSplash(false);
+
+            // Auto-provision Dr. Amgad's additional Admin emails in Firestore when Admin signs in
+            if (isCurrentUserAdmin) {
+              ensureDefaultCoAdmins().catch(() => {});
+            } else if (currentUserExpiresAt > 0) {
+              const rem = formatSubRemaining(currentUserExpiresAt);
+              if (!rem.expired && rem.daysLeft <= 3) {
+                showToast(
+                  lang === "ar"
+                    ? `⚠️ تنبيه: متبقي ${rem.daysLeft} أيام على انتهاء اشتراكك — تواصل مع المسؤول للتجديد.`
+                    : `⚠️ Reminder: ${rem.daysLeft} day(s) left on your subscription.`
+                );
+              }
+            }
+
+            // Merge local offline edits in background so real-time listeners attach without delay
+            if (sameReturningAccount && (patients.length || shiftArchives.length || Object.keys(customTemplates).length)) {
+              mergeLocalToCloud({
+                patients,
+                archives: shiftArchives,
+                templates: Object.values(customTemplates).map(templateToStorage)
+              }).catch((err) => console.warn("Merge warning:", err));
+            }
+
+            // Trigger any stashed QR shift handoff link now that this doctor is authenticated
+            if (pendingHandoffParam) {
+              const code = pendingHandoffParam;
+              pendingHandoffParam = null;
+              setTimeout(() => importShiftTransferFromBox(code), 450);
+            }
+
+            return true;
+          } catch (err) {
+            console.error("Sign-in verification error:", err);
+            setAuthLocked(true);
+            setGateStatus("❌ " + formatFriendlyAuthError(err), "var(--red)");
+            authResolved = true;
+            maybeHideSplash(true);
+            return false;
+          }
+        },
+        onSignedOut: async () => {
+          try {
+            const hadUser = !!cloudUser;
+            cloudUser = null;
+            isCurrentUserAdmin = false;
+            currentUserExpiresAt = 0;
+            stopAdminListener();
+            if (hadUser) {
+              await wipeLocalAccountState();
+            }
+            updateSyncBadge("local");
+            renderCloudAuthUI();
+            renderGateEmailSuggestions(true);
+            setAuthLocked(true);
+          } catch (err) {
+            console.error("Sign-out handler error:", err);
+          } finally {
+            authResolved = true;
+            maybeHideSplash(false);
+          }
+        },
+        onPatientsSnapshot: (remotePatients, fromCache) => {
+          patients = remotePatients;
+          // Render immediately for 0ms UI latency, then persist locally in background
+          renderBoard();
+          if (document.getElementById("detailModal")?.classList.contains("open") && selectedPatientId) {
+            const p = patients.find((x) => x.id === selectedPatientId);
+            if (p) refreshDetailModalContent(p);
+          }
+          updateSyncBadge(fromCache && !navigator.onLine ? "offline" : "connected");
+          localDB.replaceAllPatients(patients).catch(() => {});
+        },
+        onArchivesSnapshot: (remoteArchives) => {
+          shiftArchives = remoteArchives;
+          if (document.getElementById("archivesModal")?.classList.contains("open")) renderArchivesList();
+          localDB.replaceAllArchives(shiftArchives).catch(() => {});
+        },
+        onTemplatesSnapshot: (remoteTpls) => {
+          customTemplates = {};
+          remoteTpls.forEach((raw) => { customTemplates[raw.key] = normalizeTemplateObj(raw); });
+          populateComplaintSelects();
+          if (document.getElementById("templatesModal")?.classList.contains("open")) {
+            renderCustomTemplatesList();
+            renderBuiltinGuidesBrowser();
+          }
+          localDB.replaceAllTemplates(remoteTpls).catch(() => {});
+        },
+        onSettingsSnapshot: (remotePrefs) => {
+          if (!remotePrefs) return;
+          if (remotePrefs.theme && remotePrefs.theme !== theme) applyTheme(remotePrefs.theme, false);
+          if (remotePrefs.viewType && remotePrefs.viewType !== viewType) {
+            viewType = remotePrefs.viewType;
+            document.getElementById("viewCardsBtn")?.classList.toggle("active", viewType === "cards");
+            document.getElementById("viewTableBtn")?.classList.toggle("active", viewType === "table");
+          }
+          if (remotePrefs.uiMode && remotePrefs.uiMode !== uiMode) applyUiMode(remotePrefs.uiMode, false);
+          const hasExplicitLang = (() => {
+            try { return Boolean(localStorage.getItem(LANG_EXPLICIT_KEY)); } catch { return false; }
+          })();
+          if (hasExplicitLang && remotePrefs.lang && remotePrefs.lang !== lang) setLanguage(remotePrefs.lang, false);
+          localDB.saveSettings({ uiMode, lang, theme, viewType, updatedAt: remotePrefs.updatedAt || Date.now() }).catch(() => {});
+        },
+        onStatus: (st) => updateSyncBadge(st),
+        onError: async (err) => {
+          updateSyncBadge("error");
+          // If Admin paused/revoked or subscription expired mid-session, Firestore returns permission-denied
+          if (err?.code === "permission-denied" && cloudUser && !isCurrentUserAdmin) {
+            const email = cloudUser.email || "";
+            const exp = currentUserExpiresAt;
+            const isExp = exp > 0 && Date.now() >= exp;
+            await signOutUser();
+            cloudUser = null;
+            isCurrentUserAdmin = false;
+            await wipeLocalAccountState();
+            setAuthLocked(true);
+            showGateDenied(email, isExp ? "expired" : "paused", exp);
+          }
+        }
+      });
+    } else {
+      updateSyncBadge("offline");
+      setAuthLocked(true);
+      showGateDenied("", "offline_unverified");
+      authResolved = true;
+      maybeHideSplash(false);
+    }
+
+    // Refresh timers, LOS, subscription expiry, and optional overdue alerts every 30s (only when visible & unlocked)
+    setInterval(async () => {
+      if (document.hidden) return;
+      if (!document.body.classList.contains("auth-locked")) {
+        if (!isCurrentUserAdmin && currentUserExpiresAt > 0 && Date.now() >= currentUserExpiresAt) {
+          const email = cloudUser?.email || "";
+          const exp = currentUserExpiresAt;
+          await signOutUser();
+          cloudUser = null;
+          isCurrentUserAdmin = false;
+          await wipeLocalAccountState();
+          setAuthLocked(true);
+          showGateDenied(email, "expired", exp);
+          return;
+        }
+        if (!document.querySelector(".modal-backdrop.open")) {
+          renderBoard();
+        }
+        checkOverdueAudioAlerts();
+      }
+    }, 30000);
+  } catch (err) {
+    console.error("Bootstrap error:", err);
+    setAuthLocked(true);
+    authResolved = true;
+    maybeHideSplash(true);
+  }
 }
 
 // Expose clean global namespace for inline HTML handlers
