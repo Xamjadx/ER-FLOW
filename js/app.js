@@ -386,6 +386,13 @@ function applyTheme(th, persist = true) {
   if (btn) btn.textContent = icon;
   const gateBtn = document.getElementById("gateDarkBtn");
   if (gateBtn) gateBtn.textContent = icon;
+  if (window.Capacitor?.isNativePlatform?.()) {
+    const sb = window.Capacitor?.Plugins?.StatusBar;
+    if (sb) {
+      sb.setStyle?.({ style: "DARK" }).catch(() => {});
+      sb.setBackgroundColor?.({ color: theme === "dark" ? "#0b1120" : "#0f172a" }).catch(() => {});
+    }
+  }
   if (persist) savePrefs(true);
 }
 
@@ -3658,8 +3665,32 @@ async function init() {
     maybeHideSplash(false);
   }, 1650);
 
-  // Register offline PWA service worker safely
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  const isNativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
+  if (isNativeApp) {
+    document.body.classList.add("native-app");
+    window.Capacitor?.Plugins?.SplashScreen?.hide?.().catch?.(() => {});
+    window.Capacitor?.Plugins?.App?.addListener?.("backButton", ({ canGoBack }) => {
+      const openModals = Array.from(document.querySelectorAll(".modal-backdrop.open"));
+      if (openModals.length > 0) {
+        openModals[openModals.length - 1].classList.remove("open");
+        return;
+      }
+      if (document.getElementById("simpleToolsMenu")?.classList.contains("open")) {
+        closeSimpleMenu();
+        return;
+      }
+      if (canGoBack) {
+        window.history.back();
+      } else {
+        window.Capacitor?.Plugins?.App?.minimizeApp?.().catch?.(() => {
+          window.Capacitor?.Plugins?.App?.exitApp?.();
+        });
+      }
+    });
+  }
+
+  // Register offline PWA service worker safely (web browsers only; native apps bundle assets locally)
+  if (!isNativeApp && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 

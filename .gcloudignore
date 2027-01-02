@@ -4,6 +4,7 @@
 firestore.rules
 firebase-blueprint.json
 README.md
+mobile/
 .env*
 .venv/
 venv/

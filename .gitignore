@@ -1,0 +1,28 @@
+# Dependencies & build artifacts
+node_modules/
+mobile/node_modules/
+mobile/www/
+
+# Android build caches & signing secrets
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/captures/
+mobile/android/local.properties
+mobile/android/keystore.properties
+mobile/android/**/*.keystore
+mobile/android/**/*.jks
+mobile/android/app/google-services.json
+
+# iOS CocoaPods, build artifacts & Firebase plist (add locally before Xcode archive)
+mobile/ios/App/Pods/
+mobile/ios/App/build/
+mobile/ios/App/DerivedData/
+mobile/ios/App/App/GoogleService-Info.plist
+mobile/ios/**/*.xcarchive
+mobile/ios/**/*.ipa
+
+# OS / Editor / Env
+.DS_Store
+.env*
+*.log

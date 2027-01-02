@@ -14,14 +14,15 @@ const MIME_TYPES = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".gif": "image/gif",
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml; charset=utf-8"
 };
 
 // Explicit allowlist of public client files/directories served by Cloud Run
-const ALLOWED_ROOT_FILES = new Set(["index.html", "firebase-applet-config.json", "manifest.json", "sw.js", "robots.txt", "sitemap.xml"]);
-const ALLOWED_PREFIXES = ["css/", "js/", "assets/"];
+const ALLOWED_ROOT_FILES = new Set(["index.html", "privacy.html", "firebase-applet-config.json", "manifest.json", "sw.js", "robots.txt", "sitemap.xml"]);
+const ALLOWED_PREFIXES = ["css/", "js/", "assets/", ".well-known/"];
 
 function isAllowed(relPath) {
   if (ALLOWED_ROOT_FILES.has(relPath)) return true;
@@ -47,8 +48,11 @@ const server = http.createServer((req, res) => {
       return;
     }
     const ext = path.extname(absPath).toLowerCase();
+    const contentType = path.basename(absPath) === "apple-app-site-association"
+      ? "application/json; charset=utf-8"
+      : (MIME_TYPES[ext] || "application/octet-stream");
     res.writeHead(200, {
-      "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+      "Content-Type": contentType,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-cache"
     });

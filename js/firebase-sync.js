@@ -5,8 +5,11 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 import {
   getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCredential,
   signOut,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
@@ -304,13 +307,30 @@ function sanitizeSettingsForFirestore(prefs, uid) {
   };
 }
 
+function isCapacitorNative() {
+  try {
+    return Boolean(window.Capacitor?.isNativePlatform?.());
+  } catch {
+    return false;
+  }
+}
+
 export async function initFirebase() {
   try {
     const res = await fetch("./firebase-applet-config.json", { cache: "no-store" });
     if (!res.ok) throw new Error("Missing firebase-applet-config.json");
     const cfg = await res.json();
     app = initializeApp(cfg);
-    auth = getAuth(app);
+    if (isCapacitorNative()) {
+      // Avoid WKWebView auth hang in iOS Capacitor by explicitly using IndexedDB persistence
+      try {
+        auth = initializeAuth(app, { persistence: indexedDBLocalPersistence });
+      } catch {
+        auth = getAuth(app);
+      }
+    } else {
+      auth = getAuth(app);
+    }
     try {
       db = initializeFirestore(
         app,
@@ -353,6 +373,27 @@ export function getStandaloneBrowserUrl() {
 
 export async function signInWithGoogle(loginHintEmail = "") {
   if (!firebaseReady || !auth) throw new Error("Firebase is not initialized");
+
+  // Native iOS/Android Capacitor shell: use @capacitor-firebase/authentication to avoid Google 403 disallowed_useragent in WebView
+  if (isCapacitorNative()) {
+    const nativeAuth = window.Capacitor?.Plugins?.FirebaseAuthentication;
+    if (!nativeAuth?.signInWithGoogle) {
+      throw new Error("Native FirebaseAuthentication plugin not available in this build.");
+    }
+    const result = await nativeAuth.signInWithGoogle({
+      mode: "popup",
+      scopes: ["email", "profile"]
+    });
+    const idToken = result?.credential?.idToken;
+    const accessToken = result?.credential?.accessToken;
+    if (!idToken && !accessToken) {
+      throw new Error("Native Google sign-in did not return credentials.");
+    }
+    const credential = GoogleAuthProvider.credential(idToken || null, accessToken || null);
+    const cred = await signInWithCredential(auth, credential);
+    return cred.user;
+  }
+
   if (window.location.hostname === "127.0.0.1") {
     const u = new URL(window.location.href);
     u.hostname = "localhost";
@@ -370,6 +411,11 @@ export async function signInWithGoogle(loginHintEmail = "") {
 
 export async function signOutUser() {
   stopListeners();
+  if (isCapacitorNative()) {
+    try {
+      await window.Capacitor?.Plugins?.FirebaseAuthentication?.signOut?.();
+    } catch {}
+  }
   if (auth) await signOut(auth);
 }
 

@@ -1,0 +1,28 @@
+{
+  "name": "er-flow-triage-mobile",
+  "version": "5.2.0",
+  "private": true,
+  "description": "Native Android (Google Play) and iOS (App Store) Capacitor wrapper for ER-Flow Triage",
+  "scripts": {
+    "copy:web": "node scripts/sync-web.mjs",
+    "sync": "node scripts/sync-web.mjs && npx cap sync",
+    "sync:android": "node scripts/sync-web.mjs && npx cap sync android",
+    "sync:ios": "node scripts/sync-web.mjs && npx cap sync ios",
+    "open:android": "npx cap open android",
+    "open:ios": "npx cap open ios",
+    "build:android:debug": "npm run sync:android && ./android/gradlew -p android assembleDebug",
+    "build:android:aab": "npm run sync:android && ./android/gradlew -p android bundleRelease"
+  },
+  "dependencies": {
+    "@capacitor-firebase/authentication": "^7.5.0",
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/ios": "^7.6.11",
+    "@capacitor/splash-screen": "^7.0.5",
+    "@capacitor/status-bar": "^7.0.6"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  }
+}
