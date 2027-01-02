@@ -55,7 +55,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=5.2" />
+  <link rel="stylesheet" href="css/styles.css?v=5.6" />
 </head>
 <body class="mode-simple auth-locked">
   <noscript>
@@ -122,11 +122,39 @@
         <div class="gate-feat-pill" data-i18n="gateFeat3">☁️ مزامنة فورية آمنة + عمل أوفلاين</div>
       </div>
 
-      <div class="auth-gate-form">
+      <form id="authGateForm" class="auth-gate-form" action="#" method="post" autocomplete="on" onsubmit="event.preventDefault(); ERFlow.handleGateSignIn();">
         <label class="gate-input-lbl" for="gateEmailHint" data-i18n="gateEmailLbl">البريد الإلكتروني المصرّح به (اختياري لتسريع الاختيار)</label>
-        <input id="gateEmailHint" type="email" dir="ltr" class="gate-email-input" placeholder="doctor@gmail.com" autocomplete="email" onkeydown="if(event.key==='Enter') ERFlow.handleGateSignIn()" />
-        <button type="button" id="gateSignInBtn" class="btn btn-primary gate-signin-btn" onclick="ERFlow.handleGateSignIn()" data-i18n="gateSignInBtn">🔐 تسجيل الدخول بحساب Google المصرّح به</button>
-      </div>
+        <div class="gate-email-wrap">
+          <input
+            id="gateEmailHint"
+            name="email"
+            type="email"
+            inputmode="email"
+            dir="ltr"
+            class="gate-email-input"
+            placeholder="doctor@gmail.com"
+            autocomplete="username email"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="go"
+            list="gateEmailSuggestions"
+            oninput="ERFlow.syncGateEmailClearBtn()"
+          />
+          <button
+            type="button"
+            id="gateEmailClearBtn"
+            class="gate-email-clear"
+            aria-label="Clear email"
+            title="مسح البريد"
+            style="display:none;"
+            onclick="ERFlow.clearGateEmail()"
+          >✕</button>
+        </div>
+        <datalist id="gateEmailSuggestions"></datalist>
+        <div id="gateQuickEmailChips" class="gate-email-chips" style="display:none;"></div>
+        <button type="submit" id="gateSignInBtn" class="btn btn-primary gate-signin-btn" data-i18n="gateSignInBtn">🔐 تسجيل الدخول بحساب Google المصرّح به</button>
+      </form>
 
       <div id="gateStandaloneFallback" style="display:none;margin-top:10px;">
         <a id="gateStandaloneLink" class="btn btn-sm btn-primary" href="#" target="_blank" rel="noopener noreferrer" data-i18n="cloudOpenInBrowser">↗️ فتح في نافذة متصفح مستقلة لتسجيل الدخول</a>

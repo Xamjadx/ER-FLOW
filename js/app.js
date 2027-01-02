@@ -2408,9 +2408,90 @@ async function wipeLocalAccountState() {
   renderBoard();
 }
 
+const GATE_LAST_EMAIL_KEY = "er_flow_last_email_v1";
+const GATE_RECENT_EMAILS_KEY = "er_flow_recent_emails_v1";
+
+function getRememberedGateEmails() {
+  const list = [];
+  const add = (em) => {
+    const clean = normalizeEmail(em || "");
+    if (clean && clean.includes("@") && !list.includes(clean)) list.push(clean);
+  };
+  try {
+    add(localStorage.getItem(GATE_LAST_EMAIL_KEY));
+    const arr = JSON.parse(localStorage.getItem(GATE_RECENT_EMAILS_KEY) || "[]");
+    if (Array.isArray(arr)) arr.forEach(add);
+    const saved = JSON.parse(localStorage.getItem("er_flow_saved_google_accounts") || "[]");
+    if (Array.isArray(saved)) saved.forEach((a) => add(a?.email));
+  } catch {}
+  return list.slice(0, 5);
+}
+
+function rememberGateEmail(email) {
+  const clean = normalizeEmail(email || "");
+  if (!clean || !clean.includes("@")) return;
+  try {
+    localStorage.setItem(GATE_LAST_EMAIL_KEY, clean);
+    const prev = getRememberedGateEmails().filter((e) => e !== clean);
+    localStorage.setItem(GATE_RECENT_EMAILS_KEY, JSON.stringify([clean, ...prev].slice(0, 5)));
+  } catch {}
+  renderGateEmailSuggestions(false);
+}
+
+function syncGateEmailClearBtn() {
+  const inp = document.getElementById("gateEmailHint");
+  const clearBtn = document.getElementById("gateEmailClearBtn");
+  if (!clearBtn) return;
+  clearBtn.style.display = (inp && inp.value.trim().length > 0) ? "inline-flex" : "none";
+}
+
+function clearGateEmail() {
+  const inp = document.getElementById("gateEmailHint");
+  if (inp) {
+    inp.value = "";
+    inp.focus();
+  }
+  syncGateEmailClearBtn();
+}
+
+function pickGateEmail(email) {
+  const inp = document.getElementById("gateEmailHint");
+  if (inp) {
+    inp.value = String(email || "").trim();
+    inp.focus();
+  }
+  syncGateEmailClearBtn();
+}
+
+function renderGateEmailSuggestions(autoFillLast = false) {
+  const emails = getRememberedGateEmails();
+  const dl = document.getElementById("gateEmailSuggestions");
+  if (dl) {
+    dl.innerHTML = emails.map((em) => `<option value="${esc(em)}"></option>`).join("");
+  }
+  const chips = document.getElementById("gateQuickEmailChips");
+  if (chips) {
+    if (emails.length > 0) {
+      chips.style.display = "flex";
+      chips.innerHTML = emails
+        .map((em) => `<button type="button" class="gate-email-chip" onclick="ERFlow.pickGateEmail('${esc(em)}')">📧 ${esc(em)}</button>`)
+        .join("");
+    } else {
+      chips.style.display = "none";
+      chips.innerHTML = "";
+    }
+  }
+  const inp = document.getElementById("gateEmailHint");
+  if (autoFillLast && inp && !inp.value.trim() && emails.length > 0) {
+    inp.value = emails[0];
+  }
+  syncGateEmailClearBtn();
+}
+
 async function handleGateSignIn(overrideHint = null) {
   const inp = document.getElementById("gateEmailHint");
   const hint = overrideHint !== null ? String(overrideHint).trim() : String(inp?.value || "").trim();
+  if (hint && hint.includes("@")) rememberGateEmail(hint);
   const btn = document.getElementById("gateSignInBtn");
   clearGateDenied();
   setGateStatus(
@@ -2458,6 +2539,7 @@ window.addEventListener("erflow-mobile-auth-error", (ev) => {
 function retryGateSignIn() {
   const inp = document.getElementById("gateEmailHint");
   if (inp) inp.value = "";
+  syncGateEmailClearBtn();
   handleGateSignIn("");
 }
 
@@ -3748,11 +3830,13 @@ async function init() {
   }
 
   // Initialize Firebase Auth + Firestore Enterprise (strict server-side invite-only allowlist)
+  renderGateEmailSuggestions(true);
   const fbInfo = await initFirebase();
   if (fbInfo.ready) {
     observeAuth({
       onSignedIn: async (user) => {
         const emailLower = normalizeEmail(user?.email || "");
+        if (emailLower) rememberGateEmail(emailLower);
         setGateStatus(
           lang === "de"
             ? "⏳ Zugangs-Berechtigung wird geprüft..."
@@ -3884,6 +3968,7 @@ async function init() {
         }
         updateSyncBadge("local");
         renderCloudAuthUI();
+        renderGateEmailSuggestions(true);
         setAuthLocked(true);
         authResolved = true;
         maybeHideSplash(false);
@@ -3977,6 +4062,9 @@ window.ERFlow = {
   dismissSplash,
   handleGateSignIn,
   retryGateSignIn,
+  pickGateEmail,
+  clearGateEmail,
+  syncGateEmailClearBtn,
   copyDeniedEmail,
   openAdminModal,
   adminOnRoleChange,
