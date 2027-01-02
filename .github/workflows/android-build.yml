@@ -51,7 +51,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run sync:android
 
-      - name: Inject Firebase google-services.json (if secret configured)
+      - name: Override Firebase google-services.json (if secret configured)
         env:
           GOOGLE_SERVICES_SECRET: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
         run: |
@@ -62,9 +62,11 @@ jobs:
             else
               printf '%s' "$GOOGLE_SERVICES_SECRET" | base64 -d > mobile/android/app/google-services.json
             fi
-            echo "Injected mobile/android/app/google-services.json"
+            echo "Overrode mobile/android/app/google-services.json from secret"
+          elif [ -f mobile/android/app/google-services.json ]; then
+            echo "Using bundled mobile/android/app/google-services.json"
           else
-            echo "ANDROID_GOOGLE_SERVICES_JSON secret not set; building without google-services.json"
+            echo "::warning::google-services.json missing"
           fi
 
       - name: Build Debug APK
@@ -125,28 +127,23 @@ jobs:
           path: mobile/ER-Flow-Triage-play-store.aab
           retention-days: 30
 
-      - name: Clean up signing files
+      - name: Clean up signing secrets
         if: always()
         run: |
-          rm -f mobile/android/erflow-upload.jks mobile/android/keystore.properties mobile/android/app/google-services.json
+          rm -f mobile/android/erflow-upload.jks mobile/android/keystore.properties
 
       - name: Write build summary
         env:
           SIGNED_ENABLED: ${{ steps.signing.outputs.enabled }}
-          HAS_GS: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON != '' }}
         run: |
           {
             echo "## ER-Flow Triage — Android Build Summary"
             echo ""
-            echo "- ✅ **Debug APK:** \`ER-Flow-Triage-debug-apk\` (جاهز للتجربة على أجهزة أندرويد)"
+            echo "- ✅ **Firebase Config:** \`google-services.json\` bundled (\`com.erflow.triage\`)"
+            echo "- ✅ **Debug APK:** \`ER-Flow-Triage-debug-apk\` (جاهز للتجربة مع تسجيل الدخول بـ Google)"
             if [ "$SIGNED_ENABLED" = "true" ]; then
               echo "- ✅ **Signed Google Play AAB:** \`ER-Flow-Triage-play-store-aab\` (جاهز للرفع المباشر على Google Play Console)"
             else
-              echo "- ℹ️ **Signed Release AAB:** لم يُبنَ بعد — أضف الأسرار الأربعة (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) في Settings → Secrets → Actions لتوليد ملف \`.aab\` الموقّع تلقائيًا."
-            fi
-            if [ "$HAS_GS" = "true" ]; then
-              echo "- ✅ **Firebase Config:** تم دمج \`google-services.json\`."
-            else
-              echo "- ℹ️ **Firebase Config:** أضف السر \`ANDROID_GOOGLE_SERVICES_JSON\` لتفعيل تسجيل الدخول الأصلي بـ Google داخل التطبيق."
+              echo "- ℹ️ **Signed Release AAB:** أضف الأسرار الأربعة (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) لتوليد ملف \`.aab\` الموقّع تلقائيًا."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

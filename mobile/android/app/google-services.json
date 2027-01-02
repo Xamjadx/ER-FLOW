@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "10393880702",
+    "project_id": "stone-tesla-ntpdm",
+    "storage_bucket": "stone-tesla-ntpdm.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:10393880702:android:dd4209a0c8905cfc18702f",
+        "android_client_info": {
+          "package_name": "com.erflow.triage"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "10393880702-qjk8kvgbc901aohc2k51ptmn57sk5s3o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBgZOyAhHZEQxjiUMviF2rC80NcKOITFWY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "10393880702-qjk8kvgbc901aohc2k51ptmn57sk5s3o.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "10393880702-rfp6cdvtt11eductv9q14mpulsdppo8l.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.erflow.triage"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

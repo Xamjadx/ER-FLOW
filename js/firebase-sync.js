@@ -376,14 +376,59 @@ export async function signInWithGoogle(loginHintEmail = "") {
 
   // Native iOS/Android Capacitor shell: use @capacitor-firebase/authentication to avoid Google 403 disallowed_useragent in WebView
   if (isCapacitorNative()) {
-    const nativeAuth = window.Capacitor?.Plugins?.FirebaseAuthentication;
-    if (!nativeAuth?.signInWithGoogle) {
+    const cap = window.Capacitor;
+    const nativeAuth = cap?.Plugins?.FirebaseAuthentication;
+    const callNative = (method, opts) => {
+      if (nativeAuth && typeof nativeAuth[method] === "function") {
+        return nativeAuth[method](opts);
+      }
+      if (typeof cap?.nativePromise === "function") {
+        return cap.nativePromise("FirebaseAuthentication", method, opts);
+      }
       throw new Error("Native FirebaseAuthentication plugin not available in this build.");
+    };
+
+    const isCancel = (err) => {
+      const m = String(err?.message || err?.code || "").toLowerCase();
+      return m.includes("cancel") || m.includes("dismiss") || m.includes("12501") || m.includes("aborted");
+    };
+
+    const hint = String(loginHintEmail || "").trim();
+    const platform = cap?.getPlatform?.() || "";
+    let result = null;
+    let lastErr = null;
+
+    // 1) Try native Google Sign-In (Credential Manager on Android / GIDSignIn on iOS)
+    try {
+      result = await callNative("signInWithGoogle", platform === "android"
+        ? { useCredentialManager: true }
+        : { mode: "popup" }
+      );
+    } catch (err) {
+      if (isCancel(err)) throw err;
+      lastErr = err;
     }
-    const result = await nativeAuth.signInWithGoogle({
-      mode: "popup",
-      scopes: ["email", "profile"]
-    });
+
+    // 2) On Android, if Credential Manager fails (e.g., debug APK SHA-1 not yet registered or older Play Services),
+    //    automatically use Firebase Auth's Chrome Custom Tabs Google OAuth flow (works without Android SHA-1!)
+    if (!result && platform === "android") {
+      try {
+        const customParameters = [{ key: "prompt", value: "select_account" }];
+        if (hint) customParameters.push({ key: "login_hint", value: hint });
+        result = await callNative("signInWithOpenIdConnect", {
+          providerId: "google.com",
+          customParameters
+        });
+      } catch (err2) {
+        if (isCancel(err2)) throw err2;
+        lastErr = err2;
+      }
+    }
+
+    if (!result) {
+      throw lastErr || new Error("Native Google sign-in failed.");
+    }
+
     const idToken = result?.credential?.idToken;
     const accessToken = result?.credential?.accessToken;
     if (!idToken && !accessToken) {

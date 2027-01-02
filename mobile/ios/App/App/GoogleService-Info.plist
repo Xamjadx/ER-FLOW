@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>10393880702-rfp6cdvtt11eductv9q14mpulsdppo8l.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.10393880702-rfp6cdvtt11eductv9q14mpulsdppo8l</string>
+	<key>API_KEY</key>
+	<string>AIzaSyCsu3oVcYw_YBINsgbGfq1AfL9lHAMQ6p0</string>
+	<key>GCM_SENDER_ID</key>
+	<string>10393880702</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.erflow.triage</string>
+	<key>PROJECT_ID</key>
+	<string>stone-tesla-ntpdm</string>
+	<key>STORAGE_BUCKET</key>
+	<string>stone-tesla-ntpdm.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:10393880702:ios:37898cedfa2b8f9c18702f</string>
+</dict>
+</plist>
