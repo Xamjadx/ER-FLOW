@@ -32,6 +32,16 @@
                     android:host="er-flow-triage.cloud.run" />
             </intent-filter>
 
+            <!-- Custom URL Scheme for Mobile Google Sign-In OAuth Callback -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="com.erflow.triage"
+                    android:host="auth-callback" />
+            </intent-filter>
+
         </activity>
 
         <provider

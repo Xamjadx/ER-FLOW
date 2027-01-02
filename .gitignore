@@ -12,6 +12,7 @@ mobile/android/local.properties
 mobile/android/keystore.properties
 mobile/android/**/*.keystore
 mobile/android/**/*.jks
+!mobile/android/app/erflow-debug.jks
 
 # iOS CocoaPods & build artifacts
 mobile/ios/App/Pods/

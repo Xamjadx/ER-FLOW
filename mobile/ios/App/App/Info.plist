@@ -32,6 +32,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>com.googleusercontent.apps.10393880702-rfp6cdvtt11eductv9q14mpulsdppo8l</string>
+				<string>com.erflow.triage</string>
 			</array>
 		</dict>
 	</array>
